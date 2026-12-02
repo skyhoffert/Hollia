@@ -6,36 +6,46 @@
    swings around the far end (the plank resists sliding more than turning, so the far end stays
    about put). The ship keeps shoving it (drift, lurches), and the planks shake (vibrate, rotate).
 
-   Hammer: Space or right-click nails the plank exactly where it is that moment (shake included).
+   Hammer: Space nails the plank exactly where it is that moment (shake included).
+   Each plank also slowly turns on its own (spin: a steady twist, its direction seeded per
+   plank, waxing and waning), so it keeps creeping out of line while you hold it.
+
    It stays only if both nail spots (one near each end) are on solid hull: the wood around the
    hole, or a plank already nailed. Otherwise it falls into the sea. The nail spots show green
    (solid) or red (over the hole) while you hold it.
 
-   Score: how much of the hole is covered by nailed planks (0-100). Done early when out of planks
-   or the hole is covered.
+   Score: how much of the hole is covered by nailed planks (0-100). The round always runs to time:
+   out of planks or the hole fully patched, it says so and waits.
 
    Settings (world games[hull].practice / .real): hole "simple" | "irregular", planks, length and
    width (px on the 960x600 canvas), drift (the ship shoving it), vibrate (shake, px),
-   rotate (the ship turning it). Sounds by name: "hit" (nailed), "splash" (fell in). */
+   rotate (the ship turning it), start (each plank turns up at a random angle, up to this many
+   degrees either way), spin (each plank's own turn: degrees a second at its
+   strongest, left alone). Sounds by name: "hit" (nailed), "splash" (fell in). */
 
 MG.register("hull", {
   create(ctx) {
     const { W, H, rng, motion, input, set } = ctx;
     const N = set.planks ?? 6;
     const L = set.length ?? 450, PW = set.width ?? 50, HALF = L / 2, NAIL = HALF - 16;
-    const drift = set.drift ?? 1, vib = set.vibrate ?? 0, rot = set.rotate ?? 0;
+    const drift = set.drift ?? 1, vib = set.vibrate ?? 0, rot = set.rotate ?? 0, spin = set.spin ?? 0;
     const TAU = Math.PI * 2;
 
     /* ---------- the hole (seeded: the same for everyone) ---------- */
     const irregular = set.hole === "irregular";
-    const hc = { x: W / 2 + (irregular ? rng.range(-30, 30) : 0), y: 280 + (irregular ? rng.range(-12, 12) : 0) };
-    const rx = irregular ? 190 : 165, ry = irregular ? 118 : 100, nv = irregular ? 34 : 26;
+    const hc = { x: W / 2 + (irregular ? rng.range(-30, 30) : 0), y: (irregular ? 255 : 280) + (irregular ? rng.range(-12, 12) : 0) };
+    // Irregular: a tall oval (about the same area as before, much taller than wide), tilted a little
+    // (seeded, the tilt from its own generator so the rest of the layout doesn't shift). Kept clear
+    // of the top edge and of where the planks turn up at the bottom.
+    const rx = irregular ? 125 : 165, ry = irregular ? 180 : 100, nv = irregular ? 38 : 26;
+    const ha = irregular ? MG.rng(ctx.seed ^ 0x1b873593).range(-0.25, 0.25) : 0, hcs = Math.cos(ha), hsn = Math.sin(ha);
     const hole = [];
     for (let i = 0; i < nv; i++) {
       const a = (i / nv) * TAU;
       let k = irregular ? rng.range(0.8, 1.1) : rng.range(0.95, 1.04);
       if (irregular && rng() < 0.2) k *= rng() < 0.5 ? 1.22 : 0.74; // a spike out or a notch in
-      hole.push({ x: hc.x + Math.cos(a) * rx * k, y: hc.y + Math.sin(a) * ry * k });
+      const ox = Math.cos(a) * rx * k, oy = Math.sin(a) * ry * k;
+      hole.push({ x: hc.x + ox * hcs - oy * hsn, y: Math.max(30, Math.min(475, hc.y + ox * hsn + oy * hcs)) });
     }
     const inHole = (p) => {
       let inside = false;
@@ -50,9 +60,12 @@ MG.register("hull", {
     // Planks: where each one turns up (bottom of the view), seeded.
     const spawns = Array.from({ length: N }, () => ({
       x: W / 2 + rng.range(-70, 70), y: 525 + rng.range(-8, 8),
-      a: rng.range(-1, 1) * (irregular ? 0.18 : 0.05), grain: rng(),
+      a: rng.range(-1, 1) * ((set.start ?? 10) * Math.PI) / 180, grain: rng(), // starts turned up to `start` degrees
     }));
     const ph = Array.from({ length: 8 }, () => rng.range(0, TAU)); // phases for the ship's shoves and the shake
+    // Each plank's own slow turn (own generator, so the layout's numbers above don't shift).
+    const sr = MG.rng(ctx.seed ^ 0x7f4a7c15);
+    const spins = Array.from({ length: N }, () => ({ dir: sr() < 0.5 ? -1 : 1, f: sr.range(0.3, 0.6), p: sr.range(0, TAU) }));
 
     /* ---------- coverage: sample points inside the hole ---------- */
     const STEP = 5, cells = [];
@@ -79,7 +92,7 @@ MG.register("hull", {
     const falling = [], flashes = [];
     function spawn() {
       const s = spawns[next++];
-      cur = { x: s.x, y: s.y, a: s.a, vx: 0, vy: 0, va: 0, grain: s.grain };
+      cur = { x: s.x, y: s.y, a: s.a, vx: 0, vy: 0, va: 0, grain: s.grain, spin: spins[next - 1] };
     }
     spawn();
     // The shake: where the plank really is right now (this is what gets nailed).
@@ -114,7 +127,9 @@ MG.register("hull", {
       const c = cur, lurch = m.lurch * (m.dir || 0);
       const ex = drift * (55 * Math.sin(1.1 * t + ph[5]) + 30 * Math.sin(2.3 * t + ph[6]) + 700 * lurch);
       const ey = drift * (40 * Math.sin(1.4 * t + ph[7]) - 260 * m.lurch);
-      const ea = rot * (0.9 * Math.sin(0.8 * t + ph[4]) + 7 * lurch);
+      // Steady twist: left alone it turns at twist / DL rad/s, i.e. up to `spin` degrees a second.
+      const sp = c.spin, twist = DL * ((spin * Math.PI) / 180) * sp.dir * (0.6 + 0.4 * Math.sin(sp.f * t + sp.p));
+      const ea = rot * (0.9 * Math.sin(0.8 * t + ph[4]) + 7 * lurch) + twist;
       const n = Math.max(1, Math.ceil(dt / 0.004)), h = dt / n;
       for (let k = 0; k < n; k++) {
         let ax = ex - DL * c.vx, ay = ey - DL * c.vy, aa = ea - DL * c.va;
@@ -228,21 +243,7 @@ MG.register("hull", {
       g.restore();
     }
 
-    function lantern(g, t) {
-      const ax = 200, len = 92, a = m.roll * 9 + 0.05 * Math.sin(t * 1.3);
-      const x = ax + Math.sin(a) * len, y = Math.cos(a) * len;
-      g.strokeStyle = "#2a2420"; g.lineWidth = 2; g.beginPath(); g.moveTo(ax, 0); g.lineTo(x, y); g.stroke();
-      g.save(); g.globalCompositeOperation = "lighter";
-      const glow = g.createRadialGradient(x, y + 16, 4, x, y + 16, 190);
-      glow.addColorStop(0, "rgba(255, 200, 120, .28)"); glow.addColorStop(1, "rgba(255, 200, 120, 0)");
-      g.fillStyle = glow; g.fillRect(x - 190, y - 174, 380, 380); g.restore();
-      g.save(); g.translate(x, y); g.rotate(a);
-      g.fillStyle = "#2f2a25"; g.fillRect(-11, 0, 22, 6);
-      g.fillStyle = "#ffd28a"; g.fillRect(-8, 6, 16, 22);
-      g.strokeStyle = "#2f2a25"; g.lineWidth = 2; g.strokeRect(-8, 6, 16, 22);
-      g.fillStyle = "#2f2a25"; g.fillRect(-11, 28, 22, 5);
-      g.restore();
-    }
+    const lamp = MG.swing(), lantern = (g) => MG.lantern(g, 200, lamp.a);
 
     let vignette = null;
     return {
@@ -254,10 +255,11 @@ MG.register("hull", {
             const dx = e.x - cur.x, dy = e.y - cur.y, c = Math.cos(cur.a), s = Math.sin(cur.a);
             grab = { x: Math.max(-HALF, Math.min(HALF, dx * c + dy * s)), y: Math.max(-PW / 2, Math.min(PW / 2, -dx * s + dy * c)) };
           } else if (e.type === "up" && e.button === 0) grab = null;
-          else if ((e.type === "down" && e.button === 2) || (e.type === "key" && e.key === " ")) hammer(t);
+          else if (e.type === "key" && e.key === " ") hammer(t);
         }
         if (!cur && next < N && t >= spawnAt && nCovered < cells.length) spawn();
         if (cur) physics(dt, t);
+        lamp.step(dt, m.roll * 9 + 0.05 * Math.sin(t * 1.3));
         for (const f of falling) { f.y += f.vy * dt; f.vy += 1100 * dt; f.a += f.va * dt; }
         while (falling.length && t - falling[0].t0 > 1.3) falling.shift();
         while (flashes.length && t - flashes[0].t > 0.35) flashes.shift();
@@ -297,11 +299,16 @@ MG.register("hull", {
         g.textAlign = "left"; g.fillText(`Planks left: ${N - next + (cur ? 1 : 0)}`, 16, H - 17);
         g.textAlign = "right"; g.fillText(`Patched: ${Math.floor((100 * nCovered) / cells.length)}%`, W - 16, H - 17);
         g.textAlign = "center"; g.fillStyle = "#b9ad95";
-        g.fillText("Drag to move · drag an end to swing it · Space or right-click: hammer", W / 2, H - 17);
+        g.fillText("Drag to move · drag an end to swing it · Space: hammer", W / 2, H - 17);
+        const patched = nCovered >= cells.length;
+        if (patched || (next >= N && !cur && !falling.length)) { // say so; the round runs to time either way
+          g.fillStyle = "rgba(10, 8, 18, .6)"; g.fillRect(0, 40, W, 50);
+          g.fillStyle = "#f6c27a"; g.font = "600 26px Georgia, serif"; g.textAlign = "center"; g.textBaseline = "middle";
+          g.fillText(patched ? "Hole patched!" : "Out of planks", W / 2, 65);
+        }
       },
 
       score() { return (100 * nCovered) / cells.length; },
-      done() { return (next >= N && !cur && !falling.length) || nCovered >= cells.length; },
     };
   },
 });

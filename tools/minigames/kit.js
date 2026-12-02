@@ -19,6 +19,7 @@
           t -> { x, y, roll, lurch, dir }), input (MG.input), sound(name) (the game's world sounds,
           e.g. "hit"), game (the world's entry: name, intro, ...), canvas (e.g. its style.cursor;
           reset when the round ends) }
+   Shared art: MG.lantern (swung by MG.swing). 2D physics: Matter.js 0.20.0 (window.Matter, vendor/), loaded by the page.
    Draw everything from t and the game's own state; don't use Math.random() or Date.now() (that
    breaks "everyone sees the same thing"). Desktop only: mouse and keyboard, no touch. */
 
@@ -45,7 +46,8 @@ window.MG = (() => {
 
   /* Ship motion: roll (radians), heave/sway (px) and lurch (0-1, a sudden jolt that fades), all
      from t (seconds) alone, so every player's ship moves the same. rough: 0 (still) to 1 (the
-     for-real seas); more than 1 is rougher still. Lurches come every 4-9 s (seeded). */
+     for-real seas); more than 1 is rougher still. Lurches come every 4-9 s (seeded). Everything is
+     smooth in t (a lurch builds up over a split second), so drawing straight from it never jumps. */
   function motion(seed, rough = 1) {
     const r = rng(seed ^ 0x5bd1e995);
     const waves = [0, 1, 2].map((i) => ({ f: r.range(0.12, 0.35) * (i + 1), p: r.range(0, Math.PI * 2), a: 1 / (i + 1) }));
@@ -58,19 +60,21 @@ window.MG = (() => {
         heave += Math.sin(t * w.f * 1.7 * Math.PI + w.p * 1.3) * w.a;
         sway += Math.cos(t * w.f * 1.3 * Math.PI + w.p * 0.7) * w.a;
       }
-      // The latest lurch at or before t, fading over ~1.2 s.
-      let lurch = 0, dir = 0;
+      // Lurches: each builds up over ~0.15 s, then fades over ~1.2 s; overlapping ones add up
+      // (signed, so one the other way eases the last). Smooth in t: nothing on screen jumps.
+      let sum = 0;
       for (const L of lurches) {
         if (L.t > t) break;
-        const k = Math.exp(-(t - L.t) * 2.5) * L.size;
-        if (k > lurch) { lurch = k; dir = L.dir; }
+        const a = t - L.t;
+        if (a < 4) sum += L.dir * L.size * 1.65 * (1 - Math.exp(-a * 14)) * Math.exp(-a * 2.5); // 1.65: peaks at ~size
       }
+      const lurch = Math.min(1, Math.abs(sum)), dir = sum > 0 ? 1 : sum < 0 ? -1 : 0;
       return {
         roll: rough * (roll * 0.025 + dir * lurch * 0.06),
         y: rough * (heave * 8 + lurch * 6),
         x: rough * (sway * 6 + dir * lurch * 18),
         lurch: lurch * Math.min(1, rough),
-        dir, // which way the latest lurch throws things: -1 left, 1 right (0 before the first)
+        dir, // which way the lurches throw things right now: -1 left, 1 right (0 when none)
       };
     };
   }
@@ -195,6 +199,37 @@ window.MG = (() => {
     };
   }
 
+  /* Art shared by the games. lantern(g, ax, a): a lantern hanging from (ax, 0) on a 92 px chain,
+     swung a radians, with its warm glow. Drive a from a swing() (below), not straight from the
+     ship's roll: a lurch makes the roll jump, and the lantern would jump with it. */
+  function lantern(g, ax, a) {
+    const len = 92, x = ax + Math.sin(a) * len, y = Math.cos(a) * len;
+    g.strokeStyle = "#2a2420"; g.lineWidth = 2; g.beginPath(); g.moveTo(ax, 0); g.lineTo(x, y); g.stroke();
+    g.save(); g.globalCompositeOperation = "lighter";
+    const glow = g.createRadialGradient(x, y + 16, 4, x, y + 16, 190);
+    glow.addColorStop(0, "rgba(255, 200, 120, .28)"); glow.addColorStop(1, "rgba(255, 200, 120, 0)");
+    g.fillStyle = glow; g.fillRect(x - 190, y - 174, 380, 380); g.restore();
+    g.save(); g.translate(x, y); g.rotate(a);
+    g.fillStyle = "#2f2a25"; g.fillRect(-11, 0, 22, 6);
+    g.fillStyle = "#ffd28a"; g.fillRect(-8, 6, 16, 22);
+    g.strokeStyle = "#2f2a25"; g.lineWidth = 2; g.strokeRect(-8, 6, 16, 22);
+    g.fillStyle = "#2f2a25"; g.fillRect(-11, 28, 22, 5);
+    g.restore();
+  }
+
+  /* A dangling thing's angle: swing() -> { step(dt, lean), a }. Each frame step it toward where the
+     ship's lean would hang it; it swings there on a spring (a little overshoot), never jumps. */
+  function swing() {
+    let a = 0, v = 0;
+    return {
+      step(dt, lean) {
+        const n = Math.max(1, Math.ceil(dt / 0.01)), h = dt / n;
+        for (let i = 0; i < n; i++) { v += (-14 * (a - lean) - 1.6 * v) * h; a += v * h; }
+      },
+      get a() { return a; },
+    };
+  }
+
   function banner(g, big, small) {
     g.fillStyle = "rgba(10, 8, 18, .6)"; g.fillRect(0, H / 2 - 70, W, 140);
     g.fillStyle = "#f6c27a"; g.textAlign = "center"; g.textBaseline = "middle";
@@ -202,5 +237,5 @@ window.MG = (() => {
     if (small) { g.font = "18px system-ui, sans-serif"; g.fillStyle = "#d8ccb0"; g.fillText(small, W / 2, H / 2 + 38); }
   }
 
-  return { W, H, games, register, rng, motion, input, run };
+  return { W, H, games, register, rng, motion, input, run, lantern, swing };
 })();
