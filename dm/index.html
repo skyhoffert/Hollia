@@ -73,6 +73,9 @@
   .mg table.sum { margin-top: 8px; }
   .mg table.sum th { font: 600 12px system-ui, sans-serif; color: #9a8f7a; text-align: left; padding: 4px; }
   .mg table.sum td.best { color: #f6c27a; font-weight: 600; }
+  .mg ul.vylog { margin: 4px 0 0; padding-left: 18px; max-height: 160px; overflow-y: auto; font-size: 13px; }
+  .mg .bad { color: #ff9f7b; }
+  .vy-warn { color: #ff9f7b; font-weight: 600; margin: 4px 0; }
   table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
   td { padding: 6px 4px; border-top: 1px solid #2f2745; vertical-align: middle; }
   td.name { display: flex; align-items: center; gap: 8px; }
@@ -385,8 +388,9 @@
           <input type="text" maxlength="300" placeholder="A line for everyone in here (a banner on their screen). Enter sends." data-field="annall-${esc(a.id)}" data-announce-box="${esc(a.id)}">
           <button data-announce="${esc(a.id)}">Send</button>
         </div>` : ""}
-        ${(a.roundScenes || []).map((rs) => roundsBox(a, rs)).join("")}
+        ${!a.vyPlaces ? (a.roundScenes || []).map((rs) => roundsBox(a, rs)).join("") : ""}
         ${a.mgGames ? mgBox(a) : ""}
+        ${a.vyPlaces ? vyBox(a) + (a.roundScenes || []).map((rs) => roundsBox(a, rs)).join("") : ""}
         ${a.players.length ? `<table>${rows}</table>` : `<p class="muted" style="margin:12px 0 0">Nobody has joined yet.</p>`}
         ${(a.places || []).length ? placesBox(a) : ""}
       </section>`;
@@ -583,7 +587,9 @@
      everyone's answers as they come in, the result box (everyone in the scene sees it), the log. */
   function roundsBox(a, rs) {
     const r = a.rounds?.[rs.id] || { n: 0, log: [] }, act = esc(a.id), sc = esc(rs.id);
-    const inside = a.players.filter((p) => p.scene === rs.id && !p.bot);
+    // A scene's players, or (voyage) everyone aboard: one round for the whole ship, wherever they stand.
+    const voyage = !!a.vyPlaces;
+    const inside = a.players.filter((p) => !p.bot && (voyage ? p.online : p.scene === rs.id));
     const answers = a.answers?.[rs.id] || {};
     const cast = r.cast || [];
     const logHtml = r.log.slice(-14).map((e) => e.k === "round" ? `<li class="r-round">Round ${e.n}</li>`
@@ -592,12 +598,12 @@
       : `<li class="r-dm">${esc(e.text)}</li>`).join("");
     return `<div class="rounds">
       <h3>Rounds: ${esc(rs.name)}</h3>
-      <div class="muted">In there now (${inside.length}): ${inside.map((p) => `<span style="color:${esc(p.color || "#e9e2d0")}">${esc(p.name)}${p.online ? "" : " (away)"}</span>`).join(", ") || "nobody"}</div>
+      <div class="muted">${voyage ? "Aboard" : "In there now"} (${inside.length}): ${inside.map((p) => `<span style="color:${esc(p.color || "#e9e2d0")}">${esc(p.name)}${p.online ? "" : " (away)"}</span>`).join(", ") || "nobody"}</div>
       <div class="row">${r.endsAt
         ? `<b>Round ${r.n}</b> <span class="clock" data-clock="${r.endsAt}"></span>
            <span class="muted">${(r.answered || []).length}/${cast.length} answered</span>
            <button data-round="end" data-scene="${sc}" data-act="${act}">End round now</button>`
-        : `<button class="primary" data-round="start" data-scene="${sc}" data-act="${act}" ${inside.length ? "" : "disabled"}>Start round ${r.n + 1}</button>
+        : `<button class="primary" data-round="start" data-scene="${sc}" data-act="${act}" ${inside.length || voyage ? "" : "disabled"}>Start round ${r.n + 1}</button>
            <input type="number" class="secs" min="5" max="600" value="30" data-field="secs-${act}-${sc}"> <span class="muted">seconds</span>`}</div>
       ${r.endsAt ? `<ul class="answers">${cast.map((c) => `<li><b>${esc(c.name)}</b>: ${answers[c.id] ? esc(answers[c.id].text) : '<span class="muted">…</span>'}</li>`).join("")}</ul>` : ""}
       <div class="row">
@@ -677,6 +683,112 @@
   setInterval(() => document.querySelectorAll("[data-mgclock]").forEach((e) => {
     const [s, end] = e.dataset.mgclock.split("|").map(Number), now = Date.now() + clockSkew;
     e.textContent = now < s ? `starts in ${Math.ceil((s - now) / 1000)}s` : now < end ? `${Math.ceil((end - now) / 1000)}s left` : "time's up, collecting scores…";
+  }), 250);
+
+  /* Voyage panel (tool "voyage", server/tools/voyage.js): sail / hold / the ship gives out, the
+     turn interval, the next lanes, the wheel, where everyone is, the turns and incidents. */
+  const vyClamp = (x) => Math.max(-1, Math.min(1, x));
+  const vyShipNow = (v) => (v.status === "held" ? v.heldAt : v.status === "ended" ? v.endedAt : Date.now() + clockSkew);
+  // The band the wheel is in, or the nearest: always a lane (same as the server's laneOf).
+  const vyLane = (bands, x) => {
+    const off = (l) => (bands?.[l] ? Math.max(bands[l][0] - x, 0, x - bands[l][1]) : Infinity);
+    return ["left", "straight", "right"].reduce((best, l) => (off(l) < off(best) ? l : best), "straight");
+  };
+  function vyBox(a) {
+    const v = a.voyage || { status: "ready", ahead: [], turns: [], incidents: [], interval: 30 }, act = esc(a.id);
+    const t = vyShipNow(v), frozen = v.status !== "sailing";
+    const hz = (id) => esc(a.vyHazards.find((h) => h.id === id)?.name || id);
+    const pl = (id) => esc(a.vyPlaces.find((p) => p.id === id)?.name || id);
+    const status = v.status === "sailing" && v.calm ? (v.ahead?.length ? "Holding: the next turn still comes, then no new hazards" : "Holding: calm waters, no new hazards")
+      : { ready: "Not sailing yet", sailing: "Sailing", held: "Held (everything frozen, from an old save)", ended: "Over: players see the closing slide" }[v.status];
+    const secs = (at) => frozen ? `${Math.max(0, Math.ceil((at - t) / 1000))}s` : `<span data-clock="${at}"></span>`;
+    const w = v.wheel;
+    const wheel = w ? `<span data-vywheel="${act}"></span> · ${w.mode === "held" ? "held by " + esc(a.players.find((p) => p.id === w.by)?.name || "?") : "free (nobody steering: running off to one side)"}` : "";
+    const crew = a.players.filter((p) => p.online).map((p) => {
+      const walking = p.walk && t < p.walk.arriveAt;
+      const where = walking ? `walking to ${pl(p.walk.to)} (${secs(p.walk.arriveAt)})` : pl(p.walk ? p.walk.to : p.at);
+      return `<tr><td class="name"><span class="dot" style="background:${esc(p.color)}"></span>${esc(p.name)}${p.foot ? ` <span class="tag" title="Lost foot: trips take longer">walks x${p.foot}</span>` : ""}</td><td>${where}</td></tr>`;
+    }).join("");
+    const lanes = (l) => ["turn left", "straight", "turn right"].map((k, i) => `${k} <b>${hz(l[i])}</b>`).join(" · ");
+    const ahead = (v.status === "ready" || v.status === "ended") ? "" : (v.ahead || []).map((dp) =>
+      `<div>Turn ${dp.n} (${secs(dp.turnAt)})${t >= dp.turnAt - a.vyShow * 1000 ? " <span class=\"tag\">in sight at the bow</span>" : ""}: ${lanes(dp.lanes)}</div>`).join("");
+    const turns = (v.turns || []).slice(-12).reverse().map((x) => x.lane
+      ? `<li>${x.best == null ? "" : x.best ? "✓ " : "✗ "}Turn ${x.n}: ${{ left: "turned left", straight: "straight ahead", right: "turned right" }[x.lane] || esc(x.lane)}, <b>${hz(x.hazard)}</b>${x.helm.length ? ` (${esc(x.helm.join(", "))} at the wheel)` : " (nobody at the wheel)"}</li>`
+      : `<li class="bad">Turn ${x.n}: missed the turn (wheel ${x.a})${x.helm.length ? ` (${esc(x.helm.join(", "))} at the wheel)` : " (nobody at the wheel)"}</li>`).join("");
+    const incidents = (v.incidents || []).slice().reverse().map((x) => `<li>${esc(new Date(x.at).toLocaleTimeString())}: ${esc(x.text)}</li>`).join("");
+    return `<div class="mg">
+      <h3>Voyage</h3>
+      <div class="row">
+        ${v.status === "ready" ? `<button class="primary" data-vy="sail" data-act="${act}">Set sail</button>` : ""}
+        ${v.status === "held" || (v.status === "sailing" && v.calm) ? `<button class="primary" data-vy="sail" data-act="${act}" title="New hazards again">Resume</button>` : ""}
+        ${v.status === "sailing" && !v.calm ? `<button data-vy="hold" data-act="${act}" title="No new hazards: the next turn still comes, nothing after it. Walking, the wheel, repairs and fights carry on">Hold</button>` : ""}
+        <span class="spacer"></span>
+        <span class="muted">Turn every</span>
+        <input type="number" min="10" max="300" style="width:70px" value="${v.interval}" data-field="vyint-${act}">
+        <button data-vy="interval" data-act="${act}">Set</button>
+        ${v.status !== "ended" ? `<button class="danger" data-vy="end" data-act="${act}">The ship gives out</button>` : ""}
+        ${v.status !== "ready" ? `<button class="danger" data-vy="reset" data-act="${act}" title="A fresh ship, back to Set sail: new seed, turns and tally cleared, no fight. Players stay where they are">Reset voyage</button>` : ""}
+      </div>
+      <div class="row"><span><b>${status}</b>${v.status !== "ready" ? ` · ${v.n} decision points so far · seed ${v.seed}` : ""}</span></div>
+      ${v.tally?.turns ? `<div class="row"><span>Steering: <b>${v.tally.best} of ${v.tally.turns}</b> turns took the best way on offer · ${v.tally.mild} mild · <b${v.tally.hit ? ' class="bad"' : ""}>${v.tally.hit} hazard${v.tally.hit === 1 ? "" : "s"} hit</b></span></div>` : ""}
+      ${Object.keys(v.fixes || {}).length ? `<div class="row"><span class="muted">Needs fixing</span>${Object.entries(v.fixes).map(([id, f]) => {
+        const who = f.by.map((pid) => a.players.find((p) => p.id === pid)?.name || "?");
+        const left = f.since != null && f.by.length ? Math.max(0, Math.ceil((f.since + (a.vyFixSecs ?? 20) * 1000 - t) / 1000)) : null;
+        return `<span class="tag">${pl(id)}${who.length ? ` · ${esc(who.join(", "))} on it${left != null ? ` (${left} s)` : ""}` : ""}</span><button data-vyfixed="${esc(id)}" data-act="${act}" title="Clear it, as if repaired">Fixed</button>`;
+      }).join("")}</div>` : ""}
+      ${v.status !== "ended" ? `<div class="row"><button data-vyhit data-act="${act}" title="Everyone aboard hears the hit sound and their screen lurches; nothing breaks (use Break for that)">Hit the ship</button></div>` : ""}
+      ${v.status !== "ended" ? `<div class="row"><span class="muted">Break</span>${a.vyPlaces.filter((p) => !v.fixes?.[p.id]).map((p) =>
+        `<button data-vybreak="${esc(p.id)}" data-act="${act}" title="Break something here (as if a hazard hit it); players repair it the usual way">${esc(p.name)}</button>`).join("") || '<span class="muted">everything is broken</span>'}</div>` : ""}
+      ${ahead ? `<div style="margin:6px 0">${ahead}</div>` : ""}
+      ${wheel ? `<div class="row"><span>Wheel: ${wheel}</span></div>` : ""}
+      ${(a.vyFights || []).length ? `<div class="row">
+        <span class="muted">Fight</span>
+        <button class="${!v.fight?.on ? "on" : ""}" data-vyfight="" data-act="${act}" title="No fight: the lookouts show the sea off the side">Lookout (no enemy)</button>
+        ${a.vyFights.map((f) => `<button class="${v.fight?.on === f.id ? "on" : ""}" data-vyfight="${esc(f.id)}" data-act="${act}">${esc(f.name)}</button>`).join("")}
+      </div>${(() => {
+        const f = a.vyFights.find((x) => x.id === v.fight?.on);
+        if (!f) return "";
+        const views = f.views || [];
+        return `${views.length > 1 ? `<div class="row"><span class="muted">View</span>${views.map((x) => `<button class="${v.fight.view === x.id ? "on" : ""}" data-vyview="${esc(x.id)}" data-act="${act}" title="${x.block ? "Nobody can start a walk while it's up" : "What players where the enemies are see"}${x.at ? ` (moves them to ${(a.vyPlaces.find((p) => p.id === x.at)?.name || x.at).replace(/"/g, "&quot;")})` : ""}">${x.block ? "⛔ " : ""}${esc(x.name)}</button>`).join("")}</div>` : ""}
+        ${(() => {
+          // Where the enemies show (old saves: the first lookout, same as the server).
+          const spots = a.vyPlaces.filter((p) => p.fight);
+          const at = v.fight.at || (spots.find((p) => !p.station) || spots[0])?.id;
+          return spots.length > 1 ? `<div class="row"><span class="muted">Where</span>${spots.map((p) => `<button class="${at === p.id ? "on" : ""}" data-vyat="${esc(p.id)}" data-act="${act}" title="Players standing here see the enemies">${esc(p.name)}</button>`).join("")}</div>` : "";
+        })()}
+        ${views.find((x) => x.id === v.fight.view)?.block ? `<div class="vy-warn">Deck blocked: nobody can start a walk (walks already under way finish).</div>` : ""}
+        ${f.enemies.length ? `<div class="row"><span class="muted">Defeated?</span>${f.enemies.map((e) => {
+          const d = v.fight.down?.[e.id];
+          return `<button class="${d ? "on" : ""}" data-vydown="${esc(e.id)}" data-back="${d ? 1 : ""}" data-act="${act}" title="${d ? "Bring back" : "Mark defeated (it drops away on players' screens)"}">${d ? "✝ " : ""}${esc(e.name)}</button>`;
+        }).join("")}</div>` : `<div class="muted">A sight, no enemies: players at that lookout see it.</div>`}`;
+      })()}
+      <div class="muted">The fight's turns: the Rounds panel below (everyone aboard can act; you judge who's in position).</div>` : ""}
+      ${crew ? `<table>${crew}</table>` : `<p class="muted">Nobody online.</p>`}
+      ${turns ? `<div class="muted" style="margin-top:8px">Turns (newest first)</div><ul class="vylog">${turns}</ul>` : ""}
+      ${incidents ? `<div class="muted" style="margin-top:8px">Incidents (for your call)</div><ul class="vylog">${incidents}</ul>` : ""}
+    </div>`;
+  }
+  // The ship's heading: the wheel's average over the last vyAverage s. Same as the server's headingAt.
+  const vyHeading = (w, t, secs) => {
+    const at = (x, s) => vyClamp(x.a + (x.rate || 0) * (s - x.at) / 1000);
+    const segs = [...(w.past || []), w], N = 60, span = Math.max(0, secs) * 1000;
+    if (!span) return at(w, t);
+    let sum = 0;
+    for (let k = 0; k < N; k++) {
+      const s = t - span + (span * (k + 0.5)) / N;
+      let seg = segs[0];
+      for (const x of segs) if (x.at <= s) seg = x;
+      sum += at(seg, s);
+    }
+    return sum / N;
+  };
+  // The wheel's angle, the ship's heading and its lane, live (a free wheel drifts between updates).
+  setInterval(() => document.querySelectorAll("[data-vywheel]").forEach((e) => {
+    const a = state?.activities?.find((x) => x.id === e.dataset.vywheel), v = a?.voyage, w = v?.wheel;
+    if (!w) return;
+    const t = vyShipNow(v), x = vyClamp(w.a + (w.rate || 0) * (t - w.at) / 1000), h = vyHeading(w, t, a.vyAverage ?? 3), lane = vyLane(a.vyBands, h);
+    const f = (n) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}`;
+    e.textContent = `${f(x)}, heading ${f(h)} → ${{ left: "turning left", straight: "straight ahead", right: "turning right" }[lane]}`;
   }), 250);
 
   function placesBox(a) {
@@ -797,6 +909,31 @@
   /* ---------- actions ---------- */
   const actName = (id) => state.activities.find((a) => a.id === id)?.name || id;
   $("acts").addEventListener("click", (e) => {
+    // Voyage panel.
+    const vf = e.target.closest("[data-vyfight]");
+    if (vf) return send(vf.dataset.act, { do: "tool", action: { fight: vf.dataset.vyfight || null } });
+    const vv = e.target.closest("[data-vyview]");
+    if (vv) return send(vv.dataset.act, { do: "tool", action: { view: vv.dataset.vyview } });
+    const vx = e.target.closest("[data-vyfixed]");
+    if (vx) return send(vx.dataset.act, { do: "tool", action: { fixed: vx.dataset.vyfixed } });
+    const vk = e.target.closest("[data-vybreak]");
+    if (vk) return send(vk.dataset.act, { do: "tool", action: { break: vk.dataset.vybreak } });
+    const vh = e.target.closest("[data-vyhit]");
+    if (vh) return send(vh.dataset.act, { do: "tool", action: { hit: true } });
+    const va = e.target.closest("[data-vyat]");
+    if (va) return send(va.dataset.act, { do: "tool", action: { at: va.dataset.vyat } });
+    const vd = e.target.closest("[data-vydown]");
+    if (vd) return send(vd.dataset.act, { do: "tool", action: { down: vd.dataset.vydown, ...(vd.dataset.back ? { back: true } : {}) } });
+    const vb = e.target.closest("[data-vy]");
+    if (vb) {
+      const act = vb.dataset.act, op = vb.dataset.vy;
+      if (op === "sail") return send(act, { do: "tool", action: { sail: true } });
+      if (op === "hold") return send(act, { do: "tool", action: { hold: true } });
+      if (op === "end") return confirm("The ship gives out: the voyage ends and everyone sees the closing slide. Only Reset voyage (or Reset to start) undoes it. Go on?") && send(act, { do: "tool", action: { end: true } });
+      if (op === "reset") return confirm("Reset the voyage? A fresh ship back at Set sail: the turns, steering tally and fight are cleared. Players stay where they are.") && send(act, { do: "tool", action: { reset: true } });
+      if (op === "interval") return send(act, { do: "tool", action: { interval: +document.querySelector(`[data-field="vyint-${CSS.escape(act)}"]`)?.value } });
+      return;
+    }
     // Minigames panel.
     const mv = e.target.closest("[data-mg-view]");
     if (mv) { mgView[mv.dataset.act] = mgView[mv.dataset.act] === mv.dataset.mgView ? null : mv.dataset.mgView; return render(); }

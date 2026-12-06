@@ -150,12 +150,15 @@
   }
   // A shared sound (beep, horn, fanfare: meta.sounds) or the current game's own (games[].sounds).
   const soundFor = (game) => (name) => play(game?.sounds?.[name] || world?.meta?.sounds?.[name]);
+  // meta.ambient: one track (loops) or a list (plays in order, then starts over).
   let amb = null;
   function ambient() {
-    const src = world?.meta?.ambient;
-    if (!src || !started || amb) return;
-    amb = new Audio(Hollia.root + src);
-    amb.loop = true; amb.volume = muted ? 0 : vol * 0.5;
+    const list = [].concat(world?.meta?.ambient || []);
+    if (!list.length || !started || amb) return;
+    let i = 0;
+    amb = new Audio(Hollia.root + list[0]);
+    amb.loop = list.length === 1; amb.volume = muted ? 0 : vol * 0.5;
+    amb.onended = () => { i = (i + 1) % list.length; amb.src = Hollia.root + list[i]; amb.play().catch(() => {}); };
     amb.play().catch(() => {});
   }
   applySound();

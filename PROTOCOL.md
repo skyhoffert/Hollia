@@ -81,10 +81,11 @@ welcome {
   now,                        server clock (ms); pages keep the offset for timed things
   flags: [string],            your memory flags (world.* and character flags included)
   game: <game> | null,        a minigame you're in the middle of (refresh: carry on)
-  items: <catalog>,           scenes tool only: the item catalog
-  inv: <inv>,                 scenes tool only: your inventory
-  place: <place>,             scenes tool only: stashes and shop stock where you are
-  world: <world>              scenes and minigames tools: the whole world (see "The world")
+  items: <catalog>,           scenes and voyage tools: the item catalog
+  inv: <inv>,                 scenes and voyage tools: your inventory
+  place: <place>,             scenes and voyage tools: stashes and shop stock where you are (voyage: every
+                              stash on the ship; it opens only at its place while that isn't broken)
+  world: <world>              scenes, minigames and voyage tools: the whole world (see "The world")
 }
 ```
 
@@ -94,6 +95,9 @@ welcome {
   `pos` (where they are) are only there for players your character could see: you, anyone in your
   scene, anyone one exit away or in a view your scene shows (`remote`), and in a scene with
   positions only those on your position or one step from it. Everyone else's location stays secret.
+  Voyage tool: `{ ..., at, walk?, foot? }` for everyone (the deck is in plain view): `at` = the place
+  they're at (or walked from), `walk: { to, leftAt, arriveAt, from? }` (server ms) while walking (`from: { x, y }` = where they changed course mid-walk, else they set off from `at`; arrived
+  once the clock passes `arriveAt`), `foot` = walking-time multiplier for lost feet (absent = 1).
 - **`<controls>`**: `{ move, interact, pack }`, each true while the DM has frozen it
   (`pack`: inventory hidden).
 - **`<shared>`**: activity-wide state, everything optional:
@@ -106,6 +110,7 @@ welcome {
     timed rounds (the cave fight). `endsAt` = server ms or null. Log entries:
     `{ k: "round", n } | { k: "act", name, text } | { k: "idle", name } | { k: "dm", text }`
   - `mg: <mg>`: minigames tool only, the rounds (below)
+  - `voyage: <voyage>`: voyage tool only, the ship (below)
 - **`<catalog>`**: `{ <itemId>: { name, w, h, kind, custom?, spell?, price, desc, art, hold } }`.
   `art` = SVG markup in a `w*32` by `h*32` box. `hold`: which hands it takes.
 - **`<inv>`**: `{ coins, hands: { left?, right? } | { both }, bag: [<item>], overflow: [<item>], attuned: [id], lost: ["left"|"right"], flags: [string] }`.
@@ -130,6 +135,22 @@ welcome {
   - `boards`: `{ "<game>:<kind>": { game, kind, seed, at, scores: [{ id, name, color, score, dropped?, retried? }] } }`,
     the latest round of each game and kind (a DM reset clears them)
   - `retry`: `{ player, name, game, kind, seed, startsAt, endsAt, settle }` or null: one player replaying a saved board alone
+- **`<voyage>`** (voyage tool): `{ status, seed, n, interval, ahead, wheel, turns, tally?, fixes?, calm?, jolt?, incidents, fight?, heldAt?, startedAt?, endedAt? }`
+  - `fight`: `{ on: fightId | null, view: viewId | null, at: placeId | null, down: { enemyId: server ms } }`: the enemy group up (`world.fights`; none: the lookouts show the sea), which of its `views` shows, where (`at`: a place with `fight: true`; missing in old saves: the first such place without a station), and when the DM marked each enemy defeated (the page drops it away). A view with `block` stops everyone starting a walk; with `wall` too (a map x), only walks across that line
+  - `status`: `"ready"` (not sailing yet: walk around, try the wheel) | `"sailing"` | `"held"` (old saves only:
+    every time below is frozen at `heldAt`, and shifted by the time held on resume) | `"ended"` (closing slide)
+  - `jolt`: how many times the DM hit the ship by hand (`{ hit: true }`); when it goes up, pages play `meta.sounds.hit` and lurch
+  - `calm`: `true` while the DM holds: the next turn in `ahead` still comes, then no new ones (no new hazards); everything else carries on
+  - `ahead`: `[{ n, lanes: [hazardId, hazardId, hazardId] (left, straight, right), turnAt }]`, the next two
+    turns. Pages show the lanes only at the bow, from `turnAt - world.sea.show * 1000`.
+  - `wheel`: `{ a, at, rate, mode: "held"|"free", by, past? }` (free: nobody holding it, it drifts until it settles hard left or right; no lashing). Angle now = `clamp(a + rate * (now - at) / 1000, -1, 1)`
+    (-1 hard left, 1 hard right; lane bands in `world.wheel.bands`). `by` = the player steering (`held`).
+    `past`: `[{ a, at, rate }]` the wheel's earlier stretches (oldest first, the last few seconds). The ship's
+    heading = the wheel's average over the last `world.wheel.average` s (default 3); the heading at the turn picks the lane.
+  - `turns`: the last 40 `{ n, at, lanes, lane: "left"|"straight"|"right"|null, hazard, a (the heading), helm: [names], best }` (`best`: took the best lane on offer: clear beats mild beats the rest) (`lane` is always set now: a wheel between bands takes the nearest; `null` = a missed turn in an old save)
+  - `fixes`: `{ placeId: { n, since, by: [playerId] } }`: something broken at that place (a mild hazard breaks one thing, a bad one two, each at a seeded place without one). Players there repair it: done `world.fixes.secs` (default 20) after `since` (server ms, when the current workers began; `null` while nobody's on it, the timer starts over). Done: it's gone from `fixes`
+  - `tally`: `{ turns, best, mild, hit }` for the whole voyage: turns taken, how many took the best lane, hit a mild hazard, hit a bad one (neither clear nor mild)
+  - `incidents`: `[{ at, n, kind, text, who: [names] }]`, for the DM (none made now; old saves may have missed turns)
 - **`<shells>`**: `{ id, game, round, rounds, pot, stage: "pick"|"wait"|"won"|"over", pick: 0-2|null, canGoOn }`.
 
 ## The world
@@ -151,6 +172,10 @@ A **minigames** world (`meta.tool: "minigames"`) is different: `{ meta: { name, 
 The page loads `tools/minigames/games/<id>.js` for each game (the stand-in if there's none) and
 gives it that round's `practice` or `real` settings. Format: `worlds/FORMAT.md` "Minigames worlds".
 
+A **voyage** world (`meta.tool: "voyage"`): `{ meta: { name, start, ambient, sounds? }, places: { id: { name, station?, x, y } }, walk: { speed, lostFoot, bothFeet }, sea: { interval, show, first }, wheel: { bands, freeDrift, average?, fight, pull, grip, sens, turns, vague }, cargo: { sacks, pay, missSacks }, hazards: [{ id, name, look, weight, mild?, clear?, sacks?, say? }], fixes?: { secs, places? }, fights?: [{ id, name, enemies: [{ id, name, look }], views: [{ id, name, look, at?, block? }] }], ending: { title, text } }`; a place can have `fight: true` (the enemies can show there: a lookout, or a station place like the deck that shows the fight only while they're on it; a view's `at` moves them there) (`cargo` and `sacks` are used from step 3).
+The page loads `tools/voyage/stations/<station>.js` for each station (a stand-in if there's none).
+Format: `worlds/FORMAT.md` "Voyage worlds".
+
 Everything in `world` reaches every player's browser: anything secret in it can be read with the
 browser's dev tools.
 
@@ -166,11 +191,15 @@ All need a session (`join` / `resume` first).
 | `inv { op, req, ... }` | `inv-result { req, ok?, error?, say?, first? }` | inventory action, see below |
 | `trade { id, req }` | `trade-result { req, ok?, say?, error? }` | an NPC trade (`world.trades.<id>`) |
 | `heal { id, limb, req }` | `heal-result { req, ok?, say?, error? }` | an NPC heal (`world.heals.<id>`); `limb`: `left` `right` `leftFoot` `rightFoot` |
+| `voyage { op: "go", to, req? }` | `voyage-result { req, ok?, error? }`, `players` + `shared` to everyone | voyage: walk to a place (not while held or ended). While walking it changes course from where you are now (turn around, or somewhere else): the new `walk` has `from: { x, y }`, the start point. Trip time = distance / `world.walk.speed` x `foot` x each broken place's `broken.walk` (the deck). Refused while the fight's view has `block` (the line is the error; walks under way finish); with `wall`, only a walk from one side of that map x to the other. Leaving the helm with the wheel held hands it to whoever's still there, or it goes `free` |
+| (voyage and the DM's freezes) | | `controls.move` refuses `go` (walks under way finish); `controls.interact` refuses `wheel` and starting a `fix` (repairs under way carry on) |
+| `voyage { op: "fix", on, req? }` | `voyage-result { req, ok?, error? }`, `shared` to everyone | voyage: start (`on: true`) or stop repairing the fix where you stand. Walking off or going offline stops too; the last one to stop resets its timer. Starting at the helm lets go of the wheel |
+| `voyage { op: "wheel", a }` | `shared` to everyone | voyage, at the helm: the wheel's angle (-1..1), about once a second while steering (and on grab / let go; other pages ease toward it). Takes the wheel (`held`, `by` = you) |
 | `roam { roamer, act?, req }` | `roam-result { req, ok?, say?, error? }` | a roamer. `act`: none = poke it on, `talk`, `feed`, `release` |
 | `hold { spot, req }` | `hold-result { req, ok?, error? }` | claim a one-at-a-time hotspot in your scene |
 | `hold { release: true }` | none | let go of everything you hold |
 | `game { op, req, ... }` | `game-result { req, ... }` | minigames, see below |
-| `answer { text }` | `shared` to everyone | your action for the running round (max 300 chars) |
+| `answer { text }` | `shared` to everyone | your action for the running round (max 300 chars). Voyage: everyone aboard, wherever they stand (the round's key is `"ship"`) |
 | `mg { op: "progress", round, score }` | none | minigames: your score so far (0-100), every couple of seconds while playing; it counts if you drop |
 | `mg { op: "done", round, score, req? }` | `mg-result { req, ok?, error? }`, `shared` to everyone | minigames: finished. `score: null` = this page lost its game (a refresh): the latest progress counts, marked dropped. The last one in ends the round (the board is saved) |
 | `mg { op: "done", retry: true, score, req? }` | same | minigames: your retry's score (replaces yours on that board) |
@@ -254,6 +283,7 @@ next `dm-state` (sent at most every 100 ms after any change). Failures come back
 | `shells` | `player, right` or `player, end: true` | mark a shell pick, or call the game off (coins back) |
 | `limb` | `player, limb: left\|right\|leftFoot\|rightFoot, back?` | take a hand/foot, or give it back |
 | `tool` | `action: { pick \| intro \| start \| end \| retry \| idle }` | minigames: `{ pick: game }` choose the game; `{ intro: game? }` show its intro; `{ start: "practice"\|"real", game? }` a round for everyone online (countdown `meta.countdown` s, then the game's `limit`); `{ end: true }` time's up now (pages still send scores); `{ retry: playerId, board: "<game>:<kind>" }` that player replays the board's seed alone; `{ idle: true }` back to the waiting screen |
+| `tool` | `action: { sail \| hold \| end \| reset \| break \| fixed \| hit \| interval \| fight \| view \| at \| down }` | voyage: `{ sail: true, seed? }` set sail (from ready: the first turn after `world.sea.first` s) or resume (after a hold: decision points again; none left: the first after `world.sea.first` s); `{ hold: true }` no new hazards (`calm`: the next turn still comes, nothing after it); `{ end: true }` the ship gives out (closing slide; only a reset undoes it); `{ break: placeId }` break something there by hand (any time but ended, before Set sail too; repaired the usual way); `{ fixed: placeId }` clear a fix (as if repaired); `{ hit: true }` a hit by hand (any time but ended): `jolt` goes up by one, pages play `meta.sounds.hit` and lurch, nothing breaks; `{ reset: true }` a fresh ship back at ready (new seed; turns, tally, fight cleared; players stay put); `{ interval: 10-300 }` seconds between turns, from the next one made; `{ fight: id \| null }` the enemy group up (its first view shows, at that view's `at` or the first lookout; clears `down`); `{ view: viewId }` switch what it shows (one of the current fight's views; one with `at` moves it there); `{ at: placeId }` move it to another place with `fight: true`; `{ down: enemyId, back? }` mark one of the current group's enemies defeated (or not) |
 | `tool` | `action: { move: playerId\|"all", scene }` | scenes: move players (`scene` can be `"id@pos"`, or `"id#spot"` for a station: a scene with 2+ spots, listed per spot in `dm-state`'s `scenes`) |
 | `tool` | `action: { stay: roamerId, seconds }` | scenes: how long a roamer waits at each stop, from its next hop (3-600; `seconds: null` = back to the world's) |
 | `inv` | `action` | edit an inventory or stash: `{ player \| place, give \| remove \| coins \| kit \| attune \| restoreHand \| restore \| empty, ... }` |
@@ -262,7 +292,7 @@ Server -> DM page:
 
 | message | what |
 |---|---|
-| `dm-state { now, roster, items, activities }` | everything, on every change. `roster: [{ id, name, dm, color }]`; each activity: `{ id, name, tool, content, open, only, guestKey, controls, worldFlags, rounds, answers, players, places, ... }`, players with `flags`, `game`, `gameLevels`, `gameCoins`, `inv`; scenes activities add `scenes`, `toggles`, `roundScenes`, `roamers: [{ id, name, stay, base }]` (a theater slide's `scenes` entry can carry `dm: { script, notes }`), `games`, `shellsAnte`, `gameAnnounce`, `afflictions`, `announcements`; minigames activities add `mgGames: [{ id, name, limit }]`, `mgTiers`, `mg` (the `<mg>` above) (or `error` if the world failed to load). |
+| `dm-state { now, roster, items, activities }` | everything, on every change. `roster: [{ id, name, dm, color }]`; each activity: `{ id, name, tool, content, open, only, guestKey, controls, worldFlags, rounds, answers, players, places, ... }`, players with `flags`, `game`, `gameLevels`, `gameCoins`, `inv`; scenes activities add `scenes`, `toggles`, `roundScenes`, `roamers: [{ id, name, stay, base }]` (a theater slide's `scenes` entry can carry `dm: { script, notes }`), `games`, `shellsAnte`, `gameAnnounce`, `afflictions`, `announcements`; minigames activities add `mgGames: [{ id, name, limit }]`, `mgTiers`, `mg` (the `<mg>` above); voyage activities add `voyage` (the `<voyage>` above or null), `vyPlaces: [{ id, name, station, fight }]`, `vyHazards: [{ id, name }]`, `vyBands`, `vyShow`, `vyAverage`, `vyFixSecs`, `vyFights: [{ id, name, enemies: [{ id, name }], views: [{ id, name, block }] }]`, `roundScenes` (one: `"ship"`, everyone aboard) (or `error` if the world failed to load). |
 | `dm-log { entries }` | the last 500 play log entries, on login |
 | `dm-log-entry { entry }` | each new log entry, live. Entries: `{ ts, ev, activity?, player?, name?, ... }` |
 

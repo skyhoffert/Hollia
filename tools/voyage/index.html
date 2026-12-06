@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hollia voyage</title>
+<!-- The voyage tool (server: Hollia-backend/server/tools/voyage.js): the whole crew sails one ship.
+     The deck map (bottom) is where everyone is; click a place to walk there. At a station, its
+     view (top) is that station's minigame: stations/<station>.js (the stand-in when there's none).
+     Shared helpers: ship.js; seeded random and input: ../minigames/kit.js. Desktop only. -->
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: #15121f; color: #e9e2d0; font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 1000px; margin: 0 auto; padding: 16px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  h1 { font: 500 22px Georgia, serif; margin: 0; }
+  h2 { font: 500 30px Georgia, serif; margin: 0 0 10px; }
+  .who-am-i { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #b9ad95; }
+  #vol { width: 80px; accent-color: #d8b25a; }
+  .who-am-i button { padding: 4px 10px; font-size: 13px; }
+  #status::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #9a8f7a; margin-right: 6px; vertical-align: 1px; }
+  #status.online::before { background: #9be08f; }
+  #status.offline::before { background: #ff6b6b; }
+  #status.offline { color: #ff9f9f; }
+  button, input { font: 14px system-ui, sans-serif; background: #2f2745; color: #e9e2d0; border: 1px solid #4a3f66; border-radius: 8px; padding: 6px 12px; }
+  button { cursor: pointer; }
+  a { color: #9a8f7a; }
+  .card { background: #221c33; border: 1px solid #3a3152; border-radius: 12px; padding: 22px 24px; margin-bottom: 14px; }
+  .lead { font: italic 18px/1.6 Georgia, serif; color: #d8ccb0; margin: 6px 0 10px; }
+  .muted { color: #9a8f7a; font-size: 13px; }
+  #hud { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 6px; min-height: 24px; }
+  #hudWhere { font: 500 18px Georgia, serif; }
+  #hudSea { font-weight: 600; color: #cfe8fa; }
+  #hudClocks { display: flex; flex-direction: column; align-items: flex-end; }
+  #hudFight { font-weight: 700; color: #f6c27a; }
+  canvas { display: block; width: 100%; border-radius: 10px; background: #0c0a14; }
+  #station { aspect-ratio: 960 / 440; }
+  /* Something to repair where you stand (shared.voyage.fixes). */
+  #fixBar { display: flex; align-items: center; gap: 12px; background: #3a1e18; border: 1px solid #a8573f; border-radius: 10px; padding: 8px 14px; margin-bottom: 8px; color: #ffd9c8; font-weight: 600; }
+  #fixBar button { background: #a8573f; border-color: #d27a5c; color: #fff; font-weight: 600; }
+  #vPlay { will-change: transform; }
+  #map { aspect-ratio: 960 / 240; margin-top: 8px; cursor: pointer; }
+  #under { margin-top: 6px; }
+  /* The fight's rounds, for everyone aboard (../scenes/rounds.js; the same box as the scene pages') */
+  #rounds { background: #1c1729; border: 1px solid #3a3152; border-radius: 10px; padding: 12px 16px; margin-top: 8px; }
+  #roundLog { list-style: none; margin: 0; padding: 0; max-height: 200px; overflow-y: auto; font: 15px/1.5 Georgia, serif; }
+  #roundLog li { margin: 2px 0; }
+  #roundLog .r-round { font: 600 12px system-ui, sans-serif; color: #9a8f7a; text-transform: uppercase; letter-spacing: 1px; margin-top: 10px; }
+  #roundLog .r-round:first-child { margin-top: 0; }
+  #roundLog .r-idle { color: #9a8f7a; font-style: italic; }
+  #roundLog .r-dm { color: #f6c27a; font-style: italic; }
+  #roundForm { margin-top: 10px; }
+  #roundForm label { display: block; font: 600 14px system-ui, sans-serif; color: #f6c27a; margin-bottom: 6px; }
+  #roundClock { color: #e9e2d0; margin-left: 6px; }
+  #roundText { width: 100%; box-sizing: border-box; font: 15px/1.4 Georgia, serif; background: #15121f; color: #e9e2d0;
+               border: 1px solid #4a3f66; border-radius: 8px; padding: 8px 10px; resize: vertical; }
+  #roundForm .row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  #roundNote, #roundWait { font: 13px system-ui, sans-serif; color: #9a8f7a; margin: 6px 0 0; }
+  #offline, #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(10, 8, 18, .72); padding: 16px; }
+  #offline { z-index: 20; }
+  #offline .box { background: #f4ead2; color: #2a1a10; border-radius: 10px; padding: 18px 22px; max-width: 340px; text-align: center; font: 17px/1.4 Georgia, serif; }
+  #start { z-index: 15; flex-direction: column; gap: 6px; width: 100%; border: 0; border-radius: 0; color: #f4ead2; font: 22px/1.4 Georgia, serif; cursor: pointer; }
+  #start small { font: 13px system-ui, sans-serif; color: #b9ad95; }
+  #phone { display: none; }
+  @media (max-width: 700px) { #phone { display: block; } }
+  /* Inventory (../scenes/pack.js + pack.css): the button under the map, the panel under it. */
+  #belowStage { margin-top: 8px; }
+  #pack { margin-top: 8px; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  @keyframes pulse { 50% { opacity: .5; } }
+</style>
+<link rel="stylesheet" href="../scenes/pack.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title">Voyage</h1>
+    <div class="who-am-i">
+      <span id="status">Connecting…</span>
+      <span id="me"></span>
+      <button id="sound" type="button" aria-pressed="true">Sound: on</button>
+      <input id="vol" type="range" min="0" max="100" aria-label="Sound volume">
+      <a href="#" id="logout">log out</a>
+    </div>
+  </header>
+  <p id="phone" class="card muted">The voyage needs a computer with a mouse and keyboard.</p>
+
+  <section id="vPlay" hidden>
+    <!-- Top right: the next turn, and (while the DM runs a fight round) the round's clock. -->
+    <div id="hud"><span id="hudWhere"></span><span id="hudClocks"><span id="hudSea"></span><span id="hudFight" hidden></span></span></div>
+    <div id="fixBar" hidden><span id="fixText"></span><span style="flex:1"></span><button id="fixBtn" type="button"></button></div>
+    <canvas id="station" width="960" height="440"></canvas>
+    <!-- The fight's turns: everyone aboard, while there's a log or a round (rounds.js). -->
+    <section id="rounds" hidden>
+      <ol id="roundLog"></ol>
+      <form id="roundForm" hidden>
+        <label for="roundText"><span id="roundLabel">What do you do?</span> <span id="roundClock"></span></label>
+        <textarea id="roundText" rows="2" maxlength="300" autocomplete="off"></textarea>
+        <div class="row"><button type="submit">Send</button> <span id="roundNote"></span></div>
+      </form>
+      <p id="roundWait" hidden>Waiting for the DM…</p>
+    </section>
+    <canvas id="map" width="960" height="240"></canvas>
+    <div id="under" class="muted"></div>
+    <div id="belowStage"><button id="packBtn" type="button" hidden>Inventory</button></div>
+    <section id="pack" hidden></section>
+  </section>
+
+  <!-- The DM ended the voyage: the closing slide. -->
+  <section id="vEnd" class="card" hidden>
+    <h2 id="endTitle"></h2>
+    <p class="lead" id="endText"></p>
+  </section>
+</main>
+<button id="start"><span>Click to join the crew</span><small>(this also turns on the sound)</small></button>
+<div id="offline" hidden><div class="box">Lost the connection. Reconnecting…</div></div>
+
+<script src="../../client.js"></script>
+<script src="../minigames/kit.js"></script>
+<script src="ship.js"></script>
+<script src="stations/navigator.js"></script>
+<script src="stations/pilot.js"></script>
+<script src="stations/fight.js"></script>
+<script src="stations/deckhand.js"></script>
+<script src="stations/cargo.js"></script>
+<script src="stations/swabber.js"></script>
+<script src="stations/hull.js"></script>
+<script src="stations/crate.js"></script>
+<script src="../scenes/rounds.js"></script>
+<script src="../scenes/pack.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+                  set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+
+  let world = null, me = null, shared = {}, players = [], skew = 0, started = false;
+  let controls = {}; // the DM's freezes: move (no walking), interact (no steering, no starting repairs)
+  const serverNow = () => Date.now() + skew;
+  const NO_SHIP = { status: "ready", seed: 1, ahead: [], turns: [], incidents: [], wheel: { a: 0, at: 0, rate: 0, mode: "free" } };
+  const ship = () => shared.voyage || NO_SHIP;
+  const now = () => VY.shipNow(ship(), serverNow());
+  const mine = () => players.find((p) => p.id === me) || { at: world?.meta?.start };
+
+  /* ---------- sound (the same saved setting as the other pages: hollia.ambient) ---------- */
+  let muted = false, vol = 0.4, amb = null;
+  try { const s = JSON.parse(store.get("hollia.ambient")) || {}; muted = !!s.muted; if (typeof s.volume === "number") vol = s.volume; } catch {}
+  function applySound() {
+    $("sound").textContent = muted ? "Sound: off" : "Sound: on";
+    $("sound").setAttribute("aria-pressed", String(!muted));
+    $("vol").value = Math.round(vol * 100);
+    if (amb) amb.volume = muted ? 0 : vol * 0.5;
+    store.set("hollia.ambient", JSON.stringify({ muted, volume: vol }));
+  }
+  $("sound").onclick = () => { muted = !muted; applySound(); };
+  $("vol").oninput = () => { vol = $("vol").value / 100; if (muted && vol > 0) muted = false; applySound(); };
+  const clips = {};
+  function play(src) {
+    if (!src || !started || muted) return;
+    const s = typeof src === "string" ? { src } : src;
+    const a = (clips[s.src] ||= new Audio(Hollia.root + s.src)).cloneNode();
+    a.volume = vol * (s.volume ?? 1);
+    a.play().catch(() => {});
+  }
+  const sound = (name) => play(world?.meta?.sounds?.[name]);
+  function ambient() {
+    const src = world?.meta?.ambient;
+    if (!src || !started || amb) return;
+    amb = new Audio(Hollia.root + src);
+    amb.loop = true; amb.volume = muted ? 0 : vol * 0.5;
+    amb.play().catch(() => {});
+  }
+  // Music over the ambient while a fight (or sight) is up: its own  music , else meta.fightMusic for a
+  // fight. Tracks take turns; fades in and out (a change of music fades the old out first). Each time
+  // the same music starts again it begins on its next track.
+  let fm = null, fmKey = "", fmGain = 0, fmT = 0;
+  const fmNext = {}; // music key -> the track index it starts on next time
+  function fightMusic(list) {
+    const now = performance.now(), dt = Math.min(0.1, (now - fmT) / 1000), key = list.join("|");
+    fmT = now;
+    if (!started) return;
+    if (!fm && list.length) {
+      let i = fmNext[key] || 0;
+      fmNext[key] = (i + 1) % list.length; fmKey = key; fmGain = 0;
+      fm = new Audio(Hollia.root + list[i]);
+      fm.onended = () => { i = (i + 1) % list.length; fm.src = Hollia.root + list[i]; fm.play().catch(() => {}); };
+      fm.play().catch(() => {});
+    }
+    if (!fm) return;
+    const on = fmKey === key;
+    fmGain = on ? Math.min(1, fmGain + dt / 1.5) : Math.max(0, fmGain - dt / 3);
+    fm.volume = muted ? 0 : vol * 0.5 * fmGain;
+    if (!on && fmGain === 0) { fm.onended = null; fm.pause(); fm = null; }
+  }
+  applySound();
+  $("start").onclick = () => { started = true; $("start").hidden = true; ambient(); };
+
+  /* ---------- the station view ---------- */
+  const sCanvas = $("station"), sg = sCanvas.getContext("2d");
+  let cur = null; // { key, inst, input }
+  const ctx = (place) => ({
+    W: VY.W, H: VY.H, world, me, canvas: sCanvas, place, sound, get frozen() { return !!controls.interact; },
+    get v() { return ship(); }, get now() { return now(); }, get players() { return players; },
+    send: (m) => conn.send({ t: "voyage", ...m }),
+    // The crew quarters' crate (stations/crate.js): opens in the inventory panel under the map.
+    stash: world.places[place]?.stash || null, get packHidden() { return !!controls.pack; },
+    openStash() { HolliaPack.openStash(world.places[place].stash); },
+  });
+  // The stand-in: a place with no station page yet.
+  const STANDIN = {
+    create(c) {
+      const pl = world.places[c.place];
+      return { frame(g) {
+        g.fillStyle = "#0e0c18"; g.fillRect(0, 0, VY.W, VY.H);
+        g.fillStyle = "#e9e2d0"; g.textAlign = "center"; g.textBaseline = "middle";
+        g.font = "500 34px Georgia, serif"; g.fillText(pl.name, VY.W / 2, VY.H / 2 - 24);
+        g.font = "16px system-ui, sans-serif"; g.fillStyle = "#9a8f7a";
+        g.fillText(pl.station ? "Nothing to do here yet." : "The DM runs the fight.", VY.W / 2, VY.H / 2 + 20);
+      } };
+    },
+  };
+  // A lookout always shows the fight view (the sea, or the enemies when they're there); a station
+  // place with fight: true (the deck) only while the enemies are on it.
+  const fightView = (place) => {
+    const pl = world.places[place];
+    return !!pl?.fight && (!pl.station || VY.fightNow(world, ship()).at === place);
+  };
+  function swapStation(place) {
+    const key = place && `${place}${fightView(place) ? "|fight" : ""}`;
+    if (cur?.key === key) return;
+    try { cur?.inst?.stop?.(); } catch (e) { console.error(e); }
+    cur?.input?.stop();
+    cur = null;
+    if (!place) return;
+    const pl = world.places[place], def = (fightView(place) && VY.stations.fight) || (pl.station && VY.stations[pl.station]) || (pl.stash && VY.stations.crate) || STANDIN;
+    const c = ctx(place);
+    c.input = MG.input(sCanvas, VY.W, VY.H); // the station canvas is 960 x 440, not the minigames' 960 x 600
+    let inst = null;
+    try { inst = def.create(c); } catch (e) { console.error(e); }
+    cur = { key, inst, input: c.input };
+  }
+
+  function drawWalking(g, p, t) {
+    const to = world.places[p.walk.to];
+    g.fillStyle = "#0e0c18"; g.fillRect(0, 0, VY.W, VY.H);
+    g.fillStyle = "#e9e2d0"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.font = "italic 26px Georgia, serif"; g.fillText(`Making your way to ${to.name}…`, VY.W / 2, VY.H / 2 - 14);
+    g.font = "600 18px system-ui, sans-serif"; g.fillStyle = "#cfe8fa";
+    g.fillText(`${Math.max(0, Math.ceil((p.walk.arriveAt - t) / 1000))} s`, VY.W / 2, VY.H / 2 + 26);
+    g.font = "14px system-ui, sans-serif"; g.fillStyle = "#9a8f7a";
+    g.fillText("Changed your mind? Click another place on the deck (or where you came from) to turn around.", VY.W / 2, VY.H / 2 + 64);
+  }
+
+  /* ---------- the deck map (1000 x 250 map units on a 960 x 240 canvas) ---------- */
+  const mCanvas = $("map"), mg = mCanvas.getContext("2d"), MS = 0.96;
+  let hover = null;
+  function mapAt(e) {
+    const b = mCanvas.getBoundingClientRect();
+    return { x: ((e.clientX - b.left) / b.width) * 1000, y: ((e.clientY - b.top) / b.height) * 250 };
+  }
+  function placeAt(pt) {
+    let best = null, bd = 34;
+    for (const [id, pl] of Object.entries(world?.places || {})) {
+      const d = Math.hypot(pl.x - pt.x, pl.y - pt.y);
+      if (d < bd) { bd = d; best = id; }
+    }
+    return best;
+  }
+  mCanvas.addEventListener("mousemove", (e) => { if (world) hover = placeAt(mapAt(e)); });
+  mCanvas.addEventListener("mouseleave", () => (hover = null));
+  mCanvas.addEventListener("click", (e) => {
+    if (!world) return;
+    // Walking: a click changes course from where you are now (turn around, or somewhere else).
+    const p = mine(), to = placeAt(mapAt(e)), here = VY.hereOf(p, now());
+    if (!to || to === here || (!here && to === p.walk?.to)) return;
+    if (controls.move) return note("You can't go anywhere right now.");
+    const fn = VY.fightNow(world, ship());
+    if (VY.blocked(fn, VY.posOf(world, p, now()), world.places[to])) return note(fn.block); // the server would refuse it too
+    conn.send({ t: "voyage", op: "go", to, req: ++reqN });
+  });
+  let reqN = 0, mapNote = null;
+  // A short line on the map (a walk refused, ...).
+  const note = (text) => (mapNote = { text, until: Date.now() + 3000 });
+
+  function drawMap(t) {
+    const g = mg, v = ship();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = "#070a12"; g.fillRect(0, 0, 960, 240);
+    g.setTransform(MS, 0, 0, MS, 0, 0);
+    // Dark water, drifting wave lines.
+    VY.waves(g, { top: 0, bottom: 250, t, x1: 1000, rows: 7, gap: 36, w: 40, h: 5, dur: 9, opacity: 0.1, width: 2 });
+    // The hull, top-down: stern square on the left, bow pointed on the right.
+    g.beginPath();
+    g.moveTo(55, 52); g.lineTo(760, 38); g.quadraticCurveTo(935, 60, 985, 125); g.quadraticCurveTo(935, 190, 760, 212);
+    g.lineTo(55, 198); g.quadraticCurveTo(38, 125, 55, 52); g.closePath();
+    g.fillStyle = "#3a2a1e"; g.fill(); g.strokeStyle = "#6b4c33"; g.lineWidth = 6; g.stroke();
+    g.save(); g.clip();
+    g.strokeStyle = "rgba(0, 0, 0, .25)"; g.lineWidth = 1.5;
+    for (let y = 50; y < 215; y += 14) { g.beginPath(); g.moveTo(40, y); g.lineTo(990, y); g.stroke(); }
+    g.restore();
+    // Places.
+    const p = mine(), here = VY.hereOf(p, t);
+    const myPos = VY.posOf(world, p, t);
+    const fn = VY.fightNow(world, v), fightAt = fn.fight ? fn.at : null;
+    for (const [id, pl] of Object.entries(world.places)) {
+      const on = id === here || (!here && id === p.walk?.to), hov = id === hover && !on;
+      g.beginPath(); g.arc(pl.x, pl.y, 20, 0, Math.PI * 2);
+      g.fillStyle = on ? "rgba(246, 194, 122, .35)" : hov ? "rgba(207, 232, 250, .25)" : "rgba(20, 16, 30, .65)"; g.fill();
+      g.strokeStyle = on ? "#f6c27a" : hov ? "#cfe8fa" : "#8a7a60"; g.lineWidth = 2; g.stroke();
+      g.fillStyle = "#e9e2d0"; g.font = "600 13px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "top";
+      g.fillText(pl.name, pl.x, pl.y + 24);
+      // The enemies are here (the DM's Where): a pulsing crossed-swords badge, top left, so the crew
+      // knows where to go to fight.
+      if (fightAt === id) {
+        const bx = pl.x - 16, by = pl.y - 16, r = 11 + Math.sin(t / 260) * 1.5;
+        g.beginPath(); g.arc(bx, by, r, 0, Math.PI * 2); g.fillStyle = "#7a3fb0"; g.fill();
+        g.strokeStyle = "#1a0f0a"; g.lineWidth = 2; g.stroke();
+        g.strokeStyle = "#fff"; g.lineWidth = 2.2; g.lineCap = "round";
+        g.beginPath(); g.moveTo(bx - 5, by - 5); g.lineTo(bx + 5, by + 5); g.moveTo(bx + 5, by - 5); g.lineTo(bx - 5, by + 5); g.stroke();
+        g.lineCap = "butt";
+      }
+      // Something broken here: a pulsing "!" badge (a wrench mark once someone's on it).
+      const f = v.fixes?.[id];
+      if (f) {
+        const bx = pl.x + 16, by = pl.y - 16, r = 10 + (f.by.length ? 0 : Math.sin(t / 220) * 1.5);
+        g.beginPath(); g.arc(bx, by, r, 0, Math.PI * 2); g.fillStyle = f.by.length ? "#d8b25a" : "#e0563c"; g.fill();
+        g.strokeStyle = "#1a0f0a"; g.lineWidth = 2; g.stroke();
+        g.fillStyle = "#fff"; g.font = "800 14px system-ui, sans-serif"; g.textBaseline = "middle"; g.fillText(f.by.length ? "…" : "!", bx, by + 1);
+      }
+    }
+    // A fight view that blocks the deck (the kraken's tentacle): it lies across the map too, at its wall.
+    const block = fn.block;
+    if (block) {
+      g.save(); g.translate((fn.wall ?? 490) - 490, 0);
+      const wv = Math.sin(t / 900) * 18;
+      g.lineCap = "round";
+      g.strokeStyle = "rgba(0, 0, 0, .4)"; g.lineWidth = 44;
+      g.beginPath(); g.moveTo(470, -20); g.bezierCurveTo(560 + wv, 70, 420 - wv, 170, 520, 275); g.stroke();
+      g.strokeStyle = "#3f5c50"; g.lineWidth = 36;
+      g.beginPath(); g.moveTo(462, -28); g.bezierCurveTo(552 + wv, 62, 412 - wv, 162, 512, 267); g.stroke();
+      g.strokeStyle = "#c9b39a"; g.lineWidth = 6; g.setLineDash([2, 12]);
+      g.beginPath(); g.moveTo(470, -28); g.bezierCurveTo(560 + wv, 62, 420 - wv, 162, 520, 267); g.stroke(); g.setLineDash([]);
+      g.restore();
+    }
+    // The way there and how long, for the place under the mouse (red with no time: the tentacle's in the way).
+    if (hover && hover !== here && !(!here && hover === p.walk?.to)) {
+      const B = world.places[hover], stop = VY.blocked(fn, myPos, B), secs = VY.tripSecs(world, here || myPos, hover, p.foot || 1, v);
+      g.setLineDash([8, 7]); g.strokeStyle = stop ? "rgba(255, 140, 110, .6)" : "rgba(207, 232, 250, .7)"; g.lineWidth = 2.5;
+      g.beginPath(); g.moveTo(myPos.x, myPos.y); g.lineTo(B.x, B.y); g.stroke(); g.setLineDash([]);
+      const mx = (myPos.x + B.x) / 2, my = (myPos.y + B.y) / 2;
+      g.fillStyle = "rgba(10, 8, 18, .85)"; g.beginPath(); g.roundRect(mx - 26, my - 13, 52, 24, 6); g.fill();
+      g.fillStyle = stop ? "#ff9f7b" : VY.slowOf(world, v) > 1 ? "#ffcf8a" : "#cfe8fa"; g.font = "600 14px system-ui, sans-serif"; g.textBaseline = "middle";
+      g.fillText(stop ? "✕" : `${Math.round(secs)} s`, mx, my);
+    }
+    // Everyone: around the place they're at, or on their way.
+    const atPlace = {};
+    for (const q of players) {
+      if (!q.online && q.id !== me) continue;
+      const pos = VY.posOf(world, q, t), h = VY.hereOf(q, t);
+      let x = pos.x, y = pos.y;
+      if (h) { const i = (atPlace[h] = (atPlace[h] || 0) + 1) - 1; const ang = -Math.PI / 2 + i * 1.1; x += Math.cos(ang) * 14; y += Math.sin(ang) * 14; }
+      g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fillStyle = q.color || "#ccc"; g.fill();
+      g.strokeStyle = q.id === me ? "#fff" : "rgba(0, 0, 0, .6)"; g.lineWidth = q.id === me ? 2.5 : 1.5; g.stroke();
+      if (!h) {
+        g.font = "12px system-ui, sans-serif"; g.textBaseline = "bottom";
+        const tw = g.measureText(q.name).width;
+        g.fillStyle = "rgba(10, 8, 18, .8)"; g.beginPath(); g.roundRect(x - tw / 2 - 4, y - 25, tw + 8, 16, 4); g.fill();
+        g.fillStyle = "#e9e2d0"; g.fillText(q.name, x, y - 10);
+      }
+    }
+    if (v.status === "held") {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.fillStyle = "rgba(10, 8, 18, .45)"; g.fillRect(0, 0, 960, 240);
+    }
+    if (mapNote && Date.now() < mapNote.until) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.font = "600 15px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      const tw = g.measureText(mapNote.text).width;
+      g.fillStyle = "rgba(10, 8, 18, .88)"; g.beginPath(); g.roundRect(480 - tw / 2 - 14, 12, tw + 28, 30, 8); g.fill();
+      g.fillStyle = "#ff9f7b"; g.fillText(mapNote.text, 480, 27);
+    }
+  }
+
+  /* ---------- fixes: something broke here (shared.voyage.fixes); repair it ---------- */
+  let myFix = null; // the place I'm repairing (to say "Fixed!" when it's done)
+  const fixHere = (here) => (here && ship().fixes?.[here]) || null;
+  $("fixBtn").onclick = () => {
+    const f = fixHere(VY.hereOf(mine(), now()));
+    if (!f) return;
+    conn.send({ t: "voyage", op: "fix", on: !f.by.includes(me), req: ++reqN });
+  };
+  function drawRepair(g, f, t) {
+    const secs = world.fixes?.secs ?? 20, left = Math.max(0, f.since + secs * 1000 - t) / 1000;
+    g.fillStyle = "#0e0c18"; g.fillRect(0, 0, VY.W, VY.H);
+    g.fillStyle = "#e9e2d0"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.font = "italic 30px Georgia, serif"; g.fillText("Repairing…", VY.W / 2, VY.H / 2 - 60);
+    const w = 520, x = (VY.W - w) / 2, y = VY.H / 2 - 14, frac = 1 - left / secs;
+    g.fillStyle = "#2a2238"; g.beginPath(); g.roundRect(x, y, w, 28, 8); g.fill();
+    g.fillStyle = "#d27a5c"; g.beginPath(); g.roundRect(x, y, Math.max(8, w * frac), 28, 8); g.fill();
+    g.font = "600 18px system-ui, sans-serif"; g.fillStyle = "#cfe8fa"; g.fillText(`${Math.ceil(left)} s`, VY.W / 2, y + 60);
+    const names = f.by.map((id) => players.find((q) => q.id === id)?.name || "?");
+    g.font = "14px system-ui, sans-serif"; g.fillStyle = "#9a8f7a";
+    g.fillText(`${names.join(", ")} on it. Stop and it starts over.`, VY.W / 2, y + 92);
+  }
+  // Every frame: the bar under the HUD, and "Fixed!" when the one I was on is done.
+  function checkFix(here) {
+    const f = fixHere(here), mineOn = !!f?.by.includes(me);
+    if (myFix && !ship().fixes?.[myFix]) banner = { big: "Fixed!", small: "Back to it.", until: Date.now() + 3500, bad: false };
+    myFix = mineOn ? here : null;
+    $("fixBar").hidden = !f || ship().status === "held";
+    if (!f) return null;
+    setText($("fixText"), mineOn ? "You're repairing it. Keep at it…" : f.by.length ? "Something's broken here. The others are fixing it: lend a hand?" : "Something's broken here!");
+    setText($("fixBtn"), mineOn ? "Stop" : "Begin repair");
+    $("fixBtn").disabled = !mineOn && !!controls.interact;
+    return mineOn ? f : null;
+  }
+
+  /* ---------- the lurch: a hazard hit shakes everyone's screen ---------- */
+  let lurch = null;
+  function applyLurch() {
+    const el = $("vPlay");
+    if (!lurch || Date.now() > lurch.until) { if (el.style.transform) el.style.transform = ""; lurch = null; return; }
+    const k = (lurch.until - Date.now()) / lurch.dur, s = Date.now() / 1000;
+    el.style.transform = `translate(${Math.sin(s * 31) * lurch.amp * k}px, ${Math.sin(s * 23 + 1) * lurch.amp * 0.6 * k}px) rotate(${Math.sin(s * 9) * lurch.amp * 0.12 * k}deg)`;
+  }
+
+  /* ---------- turn results: a banner for everyone ---------- */
+  let seenTurn = null, seenJolt = null, banner = null;
+  const hazard = (id) => world.hazards.find((h) => h.id === id);
+  function checkTurns() {
+    const last = ship().turns?.[ship().turns.length - 1];
+    const n = last?.n || 0;
+    if (seenTurn != null && n > seenTurn && last) {
+      const H = hazard(last.hazard);
+      // lane null: a missed turn from before the gaps closed (DM 2026-12-05), in an old save.
+      banner = last.lane
+        ? { big: `${{ left: "Turned left", straight: "Straight ahead", right: "Turned right" }[last.lane]}: ${H?.name || last.hazard}`, small: H?.say || "", until: Date.now() + 5000, bad: !H?.clear }
+        : { big: "Missed the turn!", small: "The ship lurches hard.", until: Date.now() + 5000, bad: true };
+      sound(last.lane && H?.clear ? "turn" : "hit");
+      if (!H?.clear) lurch = { amp: H?.mild ? 7 : 16, dur: H?.mild ? 900 : 1500, until: Date.now() + (H?.mild ? 900 : 1500) };
+    }
+    seenTurn = n;
+    // The DM's hit by hand (Voyage panel): the hit sound and a hard lurch, nothing else.
+    const j = ship().jolt || 0;
+    if (seenJolt != null && j > seenJolt) {
+      sound("hit");
+      lurch = { amp: 16, dur: 1500, until: Date.now() + 1500 };
+    }
+    seenJolt = j;
+  }
+  function drawBanner(g) {
+    if (!banner || Date.now() > banner.until) return;
+    const a = Math.min(1, (banner.until - Date.now()) / 600);
+    g.save(); g.globalAlpha = a;
+    g.fillStyle = "rgba(10, 8, 18, .78)"; g.fillRect(0, 150, VY.W, 110);
+    g.fillStyle = banner.bad ? "#ff9f7b" : "#9be08f"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.font = "600 38px Georgia, serif"; g.fillText(banner.big, VY.W / 2, 190);
+    g.font = "17px system-ui, sans-serif"; g.fillStyle = "#e9e2d0"; g.fillText(banner.small, VY.W / 2, 232);
+    g.restore();
+  }
+
+  /* ---------- the HUD line and the loop ---------- */
+  const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
+  let lastT = null, roundsAt = null;
+  // The rounds box (fights): one for everyone aboard, wherever they stand (the server's key "ship").
+  HolliaRounds.init({ send: (m) => conn.send(m), now: serverNow, scene: () => roundsAt, def: () => (roundsAt ? { rounds: true } : null), me: () => me });
+  function frame() {
+    requestAnimationFrame(frame);
+    if (!world) return;
+    const v = ship(), t = now(), p = mine(), here = VY.hereOf(p, t);
+    // Fight music: a fight with an enemy still standing (its music or meta.fightMusic), or a sight
+    // (no enemies) with music of its own, while it's up.
+    const F = v.status !== "ended" && VY.fightNow(world, v), ff = F && F.fight;
+    const fighting = ff && (ff.enemies?.length ? ff.enemies.some((e) => !F.down[e.id]) : !!ff.music);
+    fightMusic(fighting ? [].concat(ff.music || world.meta?.fightMusic || []) : []);
+    if (v.status === "ended") {
+      swapStation(null);
+      $("vPlay").hidden = true; $("vEnd").hidden = false;
+      setText($("endTitle"), world.ending?.title || "The End");
+      setText($("endText"), world.ending?.text || "");
+      return;
+    }
+    $("vPlay").hidden = false; $("vEnd").hidden = true;
+    swapStation(here);
+    if (roundsAt !== "ship") { roundsAt = "ship"; HolliaRounds.update(shared); }
+    const dt = Math.min(0.1, lastT == null ? 0 : (performance.now() - lastT) / 1000);
+    lastT = performance.now();
+    sg.setTransform(1, 0, 0, 1, 0, 0);
+    sg.fillStyle = "#0e0c18"; sg.fillRect(0, 0, VY.W, VY.H); // nothing left over from the last frame or station
+    const repairing = checkFix(here);
+    if (repairing) drawRepair(sg, repairing, t);
+    else if (here && cur?.inst) { sg.save(); try { cur.inst.frame(sg, dt); } catch (e) { console.error(e); } sg.restore(); }
+    else if (!here && p.walk) drawWalking(sg, p, t);
+    if (v.status === "held") {
+      sg.setTransform(1, 0, 0, 1, 0, 0);
+      // Dimmed, with the line in its own band low down (the turn banner sits higher).
+      sg.fillStyle = "rgba(10, 8, 18, .55)"; sg.fillRect(0, 0, VY.W, VY.H);
+      sg.fillStyle = "rgba(10, 8, 18, .8)"; sg.fillRect(0, VY.H - 110, VY.W, 64);
+      sg.fillStyle = "#f4ead2"; sg.textAlign = "center"; sg.textBaseline = "middle";
+      sg.font = "italic 26px Georgia, serif"; sg.fillText("The ship holds still for a moment…", VY.W / 2, VY.H - 78);
+    }
+    if (controls.interact && here) {
+      sg.setTransform(1, 0, 0, 1, 0, 0);
+      sg.fillStyle = "rgba(10, 8, 18, .8)"; sg.fillRect(0, VY.H - 56, VY.W, 40);
+      sg.fillStyle = "#f4ead2"; sg.textAlign = "center"; sg.textBaseline = "middle";
+      sg.font = "italic 19px Georgia, serif"; sg.fillText("Hold that thought. The DM has paused the action.", VY.W / 2, VY.H - 36);
+    }
+    drawBanner(sg);
+    drawMap(t);
+    applyLurch();
+    setText($("hudWhere"), here ? world.places[here].name : `On the way to ${world.places[p.walk?.to]?.name || "…"}`);
+    const next = v.ahead?.[0];
+    setText($("hudSea"), v.status === "ready" ? "The ship hasn't set sail yet."
+      : v.status === "held" ? "Holding."
+      : next ? `Next turn in ${Math.max(0, Math.ceil((next.turnAt - t) / 1000))} s` : v.calm ? "Calm waters for now." : "");
+    // A fight round running (the DM's Rounds panel): its clock right under the turn's, so both show.
+    const rd = shared.rounds?.ship, rLeft = rd?.endsAt ? Math.ceil((rd.endsAt - serverNow()) / 1000) : 0;
+    $("hudFight").hidden = !(rLeft > 0);
+    if (rLeft > 0) setText($("hudFight"), `Fight, round ${rd.n}: ${rLeft} s to act${rd.answered?.includes(me) ? " (sent)" : ""}`);
+    const fn = VY.fightNow(world, v), slow = VY.slowOf(world, v) > 1 ? " The deck's a mess: every walk takes longer." : "";
+    setText($("under"), controls.move ? "The DM has stopped everyone moving for now."
+      : fn.block ? `${fn.block} ${fn.wall != null ? "You can still get around on your side of it." : "(Walks already under way finish.)"}${slow}`
+      : `Click a place on the deck to walk there (you can't do anything on the way, but you can change your mind). The seconds show before you go.${slow}`);
+    // The crate shuts when you walk off or the quarters break (the server checks too).
+    const crateKey = `${here}|${!!VY.brokenOf(world, v, here)}`;
+    if (crateKey !== lastCrate) { lastCrate = crateKey; HolliaPack.onScene(crateKey); }
+  }
+  let lastCrate = null;
+  requestAnimationFrame(frame);
+
+  /* ---------- inventory: the same panel as the scene pages (../scenes/pack.js) ---------- */
+  HolliaPack.init({ send: (m) => conn.send(m), narrate: note });
+  // The DM's Hide inventory (controls.pack): no button, and an open panel or crate closes.
+  function applyControls(c) {
+    controls = c || {};
+    document.body.classList.toggle("no-pack", !!controls.pack);
+    if (controls.pack) HolliaPack.hide();
+  }
+
+  /* ---------- connection ---------- */
+  const conn = Hollia.connect({
+    onWelcome(m) {
+      world = m.world; me = m.you.id; shared = m.shared || {}; players = m.players || []; skew = m.now - Date.now(); applyControls(m.controls);
+      HolliaPack.onWelcome(m); lastCrate = null;
+      seenTurn = null; seenJolt = null; checkTurns(); roundsAt = null;
+      swapStation(null); // the world may have changed (refresh after an edit)
+      $("title").textContent = world.meta?.name || m.activity.name;
+      document.title = `Hollia - ${m.activity.name}`;
+      $("me").textContent = m.you.name;
+      ambient();
+    },
+    onMessage(m) {
+      if (m.t === "shared") { shared = m.shared || {}; if (m.now) skew = m.now - Date.now(); checkTurns(); HolliaRounds.update(shared); }
+      else if (m.t === "sound") play(m.src);
+      else if (m.t === "players") players = m.players || [];
+      else if (m.t === "controls") applyControls(m.controls);
+      else if (m.t === "voyage-result" && m.error) note(m.error);
+      else if (m.t === "inv" || m.t === "place" || m.t === "inv-result" || m.t === "items") HolliaPack.onMessage(m);
+    },
+    onError(m) { console.warn(m.message); },
+    onStatus(s) {
+      $("status").className = s;
+      $("status").textContent = { online: "Online", offline: "Offline", connecting: "Connecting…" }[s];
+      $("offline").hidden = s !== "offline";
+    },
+  });
+  $("logout").onclick = (e) => { e.preventDefault(); Hollia.logout(); };
+</script>
+</body>
+</html>

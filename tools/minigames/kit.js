@@ -84,12 +84,13 @@ window.MG = (() => {
      input.take() -> events since the last call: { type: "down"|"up", x, y, button } |
      { type: "key", key } | { type: "wheel", dy } (dy: +1 / -1 per notch). Right-click doesn't open
      the browser menu over the canvas, and the wheel doesn't scroll the page there. */
-  function input(canvas) {
-    const st = { x: W / 2, y: H / 2, buttons: new Set(), keys: new Set(), queue: [] };
+  // w, h: the canvas's own coordinate size (default the minigames' W x H; the voyage's stations are 960 x 440).
+  function input(canvas, w = W, h = H) {
+    const st = { x: w / 2, y: h / 2, buttons: new Set(), keys: new Set(), queue: [] };
     const at = (e) => {
       const b = canvas.getBoundingClientRect();
-      st.x = ((e.clientX - b.left) / b.width) * W;
-      st.y = ((e.clientY - b.top) / b.height) * H;
+      st.x = ((e.clientX - b.left) / b.width) * w;
+      st.y = ((e.clientY - b.top) / b.height) * h;
     };
     const on = (el, ev, fn, opt) => { el.addEventListener(ev, fn, opt); offs.push(() => el.removeEventListener(ev, fn, opt)); };
     const offs = [];

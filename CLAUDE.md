@@ -10,4 +10,6 @@ tests, notes) is its own git repo in `Hollia-backend/`, ignored here via `.git/i
   the site lives under `/<repo>/`.
 - Server <-> page messages: `PROTOCOL.md` (rules for changing it: `Hollia-backend/CLAUDE.md`).
 - Local: `node serve.js` (http://localhost:3000) plus the backend (`npm start` in `Hollia-backend/`).
+  `node serve.js 3000 3002` serves several ports at once: each port is its own origin, so its own
+  `localStorage` login (two accounts side by side). Not 3001: the backend.
 - Commit each repo separately: run git here for the frontend, in `Hollia-backend/` for the backend.

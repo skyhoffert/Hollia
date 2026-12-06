@@ -3,6 +3,8 @@
 
    node serve.js              http://localhost:3000
    PORT=8090 node serve.js    another port; HOST (default 127.0.0.1) to open it to the network
+   node serve.js 3000 3002    several ports at once: each port is its own origin, so its own
+                              localStorage login (two accounts side by side). Not 3001: the backend.
 
    Serves this folder only. Never serves the backend (Hollia-backend/: keys, data, worlds) or
    dotfiles (.git). Then log in with server "localhost:3001" (the backend: npm start in Hollia-backend/). */
@@ -11,7 +13,8 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 
-const PORT = Number(process.env.PORT) || 3000;
+const PORTS = process.argv.slice(2).map(Number).filter(Boolean);
+if (!PORTS.length) PORTS.push(Number(process.env.PORT) || 3000);
 const HOST = process.env.HOST || "127.0.0.1";
 const ROOT = __dirname;
 const HIDDEN = new Set(["hollia-backend", "node_modules"]);
@@ -23,7 +26,7 @@ const MIME = {
   ".woff2": "font/woff2",
 };
 
-const server = http.createServer((req, res) => {
+function handle(req, res) {
   if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405); return res.end(); }
   let rel;
   try { rel = decodeURIComponent(new URL(req.url, "http://x").pathname); } catch { res.writeHead(400); return res.end(); }
@@ -49,6 +52,7 @@ const server = http.createServer((req, res) => {
     if (req.method === "HEAD") return res.end();
     fs.createReadStream(file).pipe(res);
   });
-});
+}
 
-server.listen(PORT, HOST, () => console.log(`Hollia pages on http://localhost:${PORT}  (listening on ${HOST}:${PORT})`));
+for (const port of PORTS)
+  http.createServer(handle).listen(port, HOST, () => console.log(`Hollia pages on http://localhost:${port}  (listening on ${HOST}:${port})`));

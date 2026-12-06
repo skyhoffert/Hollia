@@ -209,8 +209,7 @@
   /* In a conversation: nothing else to click, no narration, no inventory until it ends. */
   body.talking .hot { pointer-events: none; }
   body.talking #narr, body.talking #pack, body.talking #packBtn { display: none; }
-  /* The DM hid inventory (engine.js applyControls). */
-  body.no-pack #pack, body.no-pack #packBtn { display: none !important; }
+  /* The DM hid inventory (engine.js applyControls): pack.css. */
   /* A shop or stash is open (pack.js): same lock, inventory stays, "Done" is the way out. */
   body.trading .hot { pointer-events: none; }
   body.trading #narr, body.trading #packBtn { display: none; }
@@ -218,70 +217,10 @@
   body.packing .hot { pointer-events: none; }
   .no-interact .hot:not(.exit) { cursor: not-allowed; }
   .no-interact .hot:not(.exit) .hit { stroke: transparent !important; }
-  /* pack (pack.js) */
-  #belowStage { display: flex; gap: 8px; margin-top: 10px; }
-  #belowStage:has(> [hidden]:only-child) { display: none; }
-  #packBtn.on { background: #f6c27a; color: #2a1a10; border-color: #f6c27a; }
-  #pack { background: #221c33; border: 1px solid #3a3152; border-radius: 10px; padding: 12px 16px; margin-bottom: 14px; }
-  #pack h2 { margin: 0; }
-  #pack h3 { font: 600 13px system-ui, sans-serif; color: #f6c27a; margin: 0 0 6px; display: flex; align-items: center; gap: 8px; }
-  #pack .note { font-size: 12px; color: #9a8f7a; margin: 0; }
-  .pack-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
-  .pack-head .coins { color: #f0c860; font-size: 14px; }
-  #packMsg { flex: 1; font-size: 13px; color: #b9ad95; min-width: 120px; }
-  #packMsg.bad { color: #ff9f9f; }
-  #pack button.done { margin-left: auto; background: #f6c27a; color: #2a1a10; border-color: #f6c27a; font-weight: 600; }
-  #pack .shop-line { font: italic 15px/1.5 Georgia, serif; color: #d8ccb0; margin: 0 0 6px; }
-  #pack button.x { margin-left: auto; padding: 0 9px; font-size: 18px; line-height: 1.4; }
-  .pack-main { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
-  .pack-main .col { display: flex; flex-direction: column; align-items: center; }
-  .pack-main .detail { flex: 1; min-width: 180px; align-items: stretch; }
-  .cap { font-size: 11px; color: #9a8f7a; text-transform: uppercase; letter-spacing: .06em; margin-top: 4px; }
-  .hands { display: flex; gap: 6px; }
-  .hand { border: 2px dashed #4a3f66; border-radius: 8px; display: flex; align-items: center; justify-content: center; padding: 2px; }
-  .hand .empty { font-size: 11px; color: #6a5f80; text-align: center; }
-  .hand.lost { border-style: solid; border-color: #2a2340; background: #15121f; opacity: .7; } /* inv.lost (pack.js) */
-  .bag { position: relative; background: #15121f; border: 2px solid #4a3f66; border-radius: 6px; box-sizing: content-box; }
-  .bag .cell { position: absolute; box-sizing: border-box; border: 1px solid #2a2340; }
-  .bag .preview { position: absolute; box-sizing: border-box; border: 2px solid #9be08f; background: rgba(155,224,143,.12); border-radius: 6px; pointer-events: none; }
-  .bag .preview.no { border-color: #ff6b6b; background: rgba(255,107,107,.12); }
-  #pack .item { padding: 0; display: flex; align-items: center; justify-content: center; background: #2a2340; border: 1px solid #5a4f76;
-                border-radius: 6px; cursor: grab; touch-action: none; box-sizing: border-box; }
-  #pack .item:hover { background: #342b4f; }
-  #pack .item.sel { border: 2px solid #f6c27a; }
-  #pack .item.dragging { opacity: .3; }
-  #pack .item svg { pointer-events: none; }
-  /* Spell items this player is attuned to: a small gold mark in the corner. */
-  #pack .item { position: relative; }
-  #pack .item .att { position: absolute; top: 1px; right: 3px; font-size: 11px; line-height: 1; color: #f6c27a;
-                     text-shadow: 0 0 4px rgba(246, 194, 122, .8); pointer-events: none; }
-  #pack .attune { margin: 4px 0 0; font-size: 13px; }
-  #pack .attune.on { color: #f6c27a; }
-  #pack .attune.off { color: #9a8fb5; }
-  #pack.busy .item { cursor: wait; opacity: .7; }
-  .pack-ghost { position: fixed; z-index: 10; pointer-events: none; display: flex; align-items: center; justify-content: center;
-                background: rgba(52,43,79,.85); border: 2px solid #f6c27a; border-radius: 6px; }
-  .pack-ghost.pending { animation: pulse 1s ease-in-out infinite; }
-  .hand.over, .area.over { border-color: #9be08f !important; background: rgba(155,224,143,.08); }
-  .detail .sel-art { float: left; margin: 0 10px 4px 0; }
-  .detail h3 { color: #e9e2d0 !important; font-size: 15px !important; }
-  .detail .desc { font: 14px/1.4 Georgia, serif; color: #d8ccb0; margin: 6px 0; clear: left; }
-  .detail .acts { display: flex; flex-wrap: wrap; gap: 6px; }
-  .detail .acts button { padding: 5px 10px; font-size: 13px; }
-  #pack .area { border: 1px dashed #3a3152; border-radius: 8px; padding: 8px 10px; margin-top: 12px; }
-  #pack .pile { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; min-height: 30px; }
-  .coinrow { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #f0c860; margin-bottom: 6px; }
-  .coinrow .spacer { flex: 1; }
-  .coinrow input { width: 70px; font: 13px system-ui, sans-serif; background: #15121f; color: #e9e2d0; border: 1px solid #4a3f66; border-radius: 6px; padding: 4px 6px; }
-  .coinrow button { padding: 4px 9px; font-size: 13px; }
-  .shop ul { list-style: none; margin: 0 0 6px; padding: 0; }
-  .shop li { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-top: 1px solid #2a2340; font-size: 14px; }
-  .shop .nm { flex: 1; }
-  .shop .price { color: #f0c860; }
-  .shop li button { padding: 4px 10px; font-size: 13px; }
   button:disabled { opacity: .45; cursor: not-allowed; }
   #roster .tag { font-size: 11px; color: #9a8f7a; border: 1px solid #3a3152; border-radius: 4px; padding: 0 4px; }
 </style>
+<link rel="stylesheet" href="pack.css">
 </head>
 <body class="paused">
 <main>
