@@ -65,7 +65,9 @@ VY.register("navigator", {
       },
     };
 
-    let shownA = null; // the heading line's angle, easing toward the ship's heading
+    // The bow turns toward the heading: this many radians at a side lane (~20 deg), about a point this far below the screen.
+    const BOW_TURN = 0.35, BOW_PIVOT = 140;
+    let shownA = null; // the bow's angle, easing toward the ship's heading
     return {
       frame(g, dt) {
         const v = ctx.v, t = ctx.now, ts = t / 1000, fl = VY.flash(v.seed || 1, t);
@@ -98,9 +100,8 @@ VY.register("navigator", {
         const target = VY.headingAt(v.wheel, t, world.wheel?.average ?? 3);
         shownA = shownA == null ? target : shownA + (target - shownA) * Math.min(1, (dt || 0) * 3);
         const a = shownA, lane = VY.laneOf(world.wheel?.bands, a);
-        const off = (a / sideMid) * OFF.right, hx = (y) => W / 2 + off * spread(y);
-        g.setLineDash([10, 8]); g.strokeStyle = lane ? "rgba(246, 194, 122, .8)" : "rgba(255, 140, 110, .85)"; g.lineWidth = 2.5;
-        g.beginPath(); g.moveTo(hx(H - 70), H - 70); g.lineTo(hx(HZ + 4), HZ + 4); g.stroke(); g.setLineDash([]);
+        // The bow turns with it (drawn below): BOW_TURN radians at the middle of the left / right band.
+        const turn = Math.max(-1.4, Math.min(1.4, a / sideMid)) * BOW_TURN;
         // Broken bow: a wall of spray over the far water (where hazards would show early), drifting.
         if (sight < 1) {
           const edge = HZ + (NEAR - HZ) * (1 - sight) * (1 - sight); // where a hazard comes into view
@@ -115,13 +116,19 @@ VY.register("navigator", {
         }
         // Lightning lights the whole sky.
         if (fl > 0) { g.fillStyle = `rgba(200, 200, 255, ${fl * 0.25})`; g.fillRect(0, 0, W, H); }
-        // The bow and its lantern.
-        const glow = g.createRadialGradient(BOW.x, H - 60, 5, BOW.x, H - 60, 200);
+        // The bow and its lantern, turned toward the heading about a pivot below the screen (the sides
+        // run on past the bottom edge so no gap shows when it swings).
+        const PIV = BOW_PIVOT, tipD = 78 + PIV, k = 170 / 78;
+        const lx = BOW.x + Math.sin(turn) * (tipD - 18), ly = H + PIV - Math.cos(turn) * (tipD - 18);
+        const glow = g.createRadialGradient(lx, ly, 5, lx, ly, 200);
         glow.addColorStop(0, "rgba(255, 200, 120, .22)"); glow.addColorStop(1, "rgba(255, 200, 120, 0)");
         g.fillStyle = glow; g.fillRect(0, 0, W, H);
-        g.fillStyle = "#2a1d14"; g.beginPath(); g.moveTo(BOW.x - 170, H); g.lineTo(BOW.x, H - 78); g.lineTo(BOW.x + 170, H); g.closePath(); g.fill();
-        g.strokeStyle = "#5a3f2a"; g.lineWidth = 5; g.beginPath(); g.moveTo(BOW.x - 170, H); g.lineTo(BOW.x, H - 78); g.lineTo(BOW.x + 170, H); g.stroke();
-        g.fillStyle = "#ffd28a"; g.fillRect(BOW.x - 6, H - 72, 12, 16);
+        g.save(); g.translate(BOW.x, H + PIV); g.rotate(turn);
+        const ext = tipD + 120; // how far down the sides run past the tip
+        g.fillStyle = "#2a1d14"; g.beginPath(); g.moveTo(-k * ext, -tipD + ext); g.lineTo(0, -tipD); g.lineTo(k * ext, -tipD + ext); g.closePath(); g.fill();
+        g.strokeStyle = "#5a3f2a"; g.lineWidth = 5; g.beginPath(); g.moveTo(-k * ext, -tipD + ext); g.lineTo(0, -tipD); g.lineTo(k * ext, -tipD + ext); g.stroke();
+        g.fillStyle = "#ffd28a"; g.fillRect(-6, -tipD + 6, 12, 16);
+        g.restore();
         // Hazard names, on a dark backing (some drawings spread below their base line; the bow covers the straight lane's).
         for (const L of labels) {
           g.font = `600 ${L.fs}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "top";

@@ -143,7 +143,7 @@ welcome {
   - `calm`: `true` while the DM holds: the next turn in `ahead` still comes, then no new ones (no new hazards); everything else carries on
   - `ahead`: `[{ n, lanes: [hazardId, hazardId, hazardId] (left, straight, right), turnAt }]`, the next two
     turns. Pages show the lanes only at the bow, from `turnAt - world.sea.show * 1000`.
-  - `wheel`: `{ a, at, rate, mode: "held"|"free", by, past? }` (free: nobody holding it, it drifts until it settles hard left or right; no lashing). Angle now = `clamp(a + rate * (now - at) / 1000, -1, 1)`
+  - `wheel`: `{ a, at, rate, mode: "held"|"free", by, past?, next? }` (free: nobody holding it, it wanders: a new `rate` every few seconds, at `next`, turning back before hard over; no lashing). Angle now = `clamp(a + rate * (now - at) / 1000, -1, 1)`
     (-1 hard left, 1 hard right; lane bands in `world.wheel.bands`). `by` = the player steering (`held`).
     `past`: `[{ a, at, rate }]` the wheel's earlier stretches (oldest first, the last few seconds). The ship's
     heading = the wheel's average over the last `world.wheel.average` s (default 3); the heading at the turn picks the lane.

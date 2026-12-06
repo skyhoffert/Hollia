@@ -1,8 +1,9 @@
-/* The pilot, at the helm: hold the wheel where the navigator calls it. The sea shoves it and the
-   rudder pulls it away from straight (more the further over it is), so it runs off if left alone.
-   Click and drag the wheel sideways to steer. The pilot doesn't see exactly where the ship points:
-   the wheel turns many times (hard to read) and the compass wanders. There's no lashing it: let go
-   (or walk off) and it runs until it settles hard left or hard right.
+/* The pilot, at the helm: hold the wheel where the navigator calls it. The sea shoves it and a slow
+   current pulls it one way, then another, so it wanders if left alone (never stuck hard over: soft
+   walls near the ends, DM 2026-12-06). Click and drag the wheel sideways to steer. The pilot doesn't
+   see exactly where the ship points: the wheel turns many times (hard to read) and the compass
+   wanders. There's no lashing it: let go (or walk off) and it drifts (walked off: the server's
+   wander, setDrift in Hollia-backend/server/tools/voyage.js).
 
    Whoever grabbed it last drives it: this page runs the wheel and sends its angle about once a
    second (voyage { op: "wheel", a }; also on grab and let go); everyone else eases toward the
@@ -11,10 +12,12 @@
 VY.register("pilot", {
   create(ctx) {
     const { W, H, world } = ctx;
-    const S = { fight: 0.6, pull: 0.5, grip: 1.5, sens: 0.0035, turns: 1.5, vague: 0.3, ...world.wheel };
+    const S = { fight: 0.6, pull: 0.5, grip: 1.5, sens: 0.0035, turns: 1.5, vague: 0.3, freeDrift: 0.08, ...world.wheel };
     const C = { x: W / 2, y: 285 }, R = 120;
     const seed = ctx.v.seed || 1;
     const sea = VY.noise((seed ^ 0x51ed) >>> 0), wander = VY.noise((seed ^ 0x77a1) >>> 0);
+    const slow = VY.noise((seed ^ 0x3c09) >>> 0), current = (ts) => slow(ts * 0.15); // -1..1, turns every ~10-20 s
+    const EDGE = 0.8, WALL = 3;
     const inWheel = (x, y) => Math.hypot(x - C.x, y - C.y) < R + 42;
     let a = VY.angleAt(ctx.v.wheel, ctx.now), hand = null, drive = false, grabAt = 0, lastSend = 0;
 
@@ -47,11 +50,13 @@ VY.register("pilot", {
         if (!live) hand = null;
 
         if (drive && live) {
-          const f = S.fight * sea(ts) + S.pull * a;
+          // A slow current pulls it one way, then another (DM 2026-12-06: no running off to hard over);
+          // near hard over it's pushed back (soft walls past EDGE).
+          const over = Math.max(0, Math.abs(a) - EDGE) * Math.sign(a) * WALL;
           if (hand) {
             hand.h = VY.clamp(hand.h + (inp.x - hand.x) * S.sens, -1.3, 1.3); hand.x = inp.x;
-            a += (S.grip * (hand.h - a) + f) * dt;
-          } else a += f * dt;
+            a += (S.grip * (hand.h - a) + S.fight * sea(ts) + S.pull * current(ts) - over) * dt;
+          } else a += (S.freeDrift * 2 * current(ts) + 0.3 * S.fight * sea(ts) - over) * dt; // let go: a slow wander
           a = VY.clamp(a, -1, 1);
           send(false);
         } else a += (VY.angleAt(w, t) - a) * Math.min(1, dt * 3); // ease toward the server's angle
@@ -96,9 +101,9 @@ VY.register("pilot", {
         g.fillStyle = "#9a8f7a"; g.font = "12px system-ui, sans-serif"; g.fillText("Compass (rough)", K.x, K.y + 14);
 
         // What's going on with the wheel.
-        const say = drive ? (hand ? "Holding the wheel. It fights you: keep correcting." : "You let go and it's running off! Grab it before it swings hard over.")
+        const say = drive ? (hand ? "Holding the wheel. It fights you: keep correcting." : "You let go and it's drifting! Grab it before it wanders off course.")
           : w.mode === "held" ? `${nameOf(w.by)} has the wheel.`
-          : "Nobody's steering: it's running off to one side! Grab it.";
+          : "Nobody's steering: it's drifting off course! Grab it.";
         g.textAlign = "left"; g.textBaseline = "middle"; g.font = "600 16px system-ui, sans-serif";
         g.fillStyle = drive && !hand || w.mode === "free" ? "#ff9f7b" : "#e9e2d0";
         g.fillText(say, 20, H - 38);
