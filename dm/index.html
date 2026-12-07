@@ -333,7 +333,7 @@
       const rows = [...a.players].sort((x, y) => order(x) - order(y) || x.name.localeCompare(y.name)).map((p) => `
         <tr class="${p.online ? "" : "away"}">
           <td class="name"><span class="dot" style="background:${esc(p.color)}"></span>${esc(p.name)}
-            ${p.bot ? '<span class="tag">bot</span>' : p.guest ? '<span class="tag">guest</span>' : ""}
+            ${p.bot ? '<span class="tag">bot</span>' : p.guest ? '<span class="tag">guest</span>' : ""}${p.hidden ? '<span class="tag" title="Nobody else sees this character">hidden</span>' : ""}
             ${p.online ? "" : '<span class="tag">away</span>'}
             ${Object.entries(p.gameLevels || {}).map(([g, n]) => `<span class="tag" title="Minigame wins so far (difficulty)">${esc(a.games?.[g] || g)} ×${n}</span>`).join("")}</td>
           <td style="text-align:right">${a.scenes ? moveMenus(p) : ""}</td>

@@ -91,10 +91,12 @@ welcome {
 
 ### Shapes
 
-- **`<player>`**: `{ id, name, color, bot, guest, online, scene?, spot?, pos? }`. `scene` / `spot` /
+- **`<player>`**: `{ id, name, color, bot, guest, online, hidden?, scene?, spot?, pos? }`. `scene` / `spot` /
   `pos` (where they are) are only there for players your character could see: you, anyone in your
   scene, anyone one exit away or in a view your scene shows (`remote`), and in a scene with
   positions only those on your position or one step from it. Everyone else's location stays secret.
+  `hidden: true`: a character nobody else sees (the DM's own, roster `hidden`): only in its own list
+  and `you` (and the DM page); left out of rounds and minigame casts; the voyage moves it instantly.
   Voyage tool: `{ ..., at, walk?, foot? }` for everyone (the deck is in plain view): `at` = the place
   they're at (or walked from), `walk: { to, leftAt, arriveAt, from? }` (server ms) while walking (`from: { x, y }` = where they changed course mid-walk, else they set off from `at`; arrived
   once the clock passes `arriveAt`), `foot` = walking-time multiplier for lost feet (absent = 1).

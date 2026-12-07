@@ -18,6 +18,8 @@
                                   "example.org", "wss://example.org/ws"). Kept only in this browser
                                   (localStorage): the pages are public, the address isn't in them.
    Hollia.wsUrl()                 that address as a WebSocket URL, or null if none is set
+   Hollia.flags()                 this player's flags as last heard (welcome / "flags"); the page's
+                                  connection keeps it current
    Hollia.root                    the site's root URL (the login page), wherever the site is hosted:
                                   "/" locally, "/<repo>/" on GitHub Pages. Links go through it. */
 
@@ -97,6 +99,44 @@ window.Hollia = (() => {
     });
   }
 
+  /* Status badges in the bottom-left corner, on every tool page:
+       hidden   the DM's own hidden character (nobody else sees it)
+       injuries lost feet (flags limb.lostLeftFoot / limb.lostRightFoot) and lost hands (inv.lost),
+                so a player always knows what they're missing, not just inside the inventory */
+  let meId = null;
+  const status = { hidden: false, flags: [], lostHands: [] };
+  const FEET = { "limb.lostLeftFoot": "left", "limb.lostRightFoot": "right" };
+  function injuries() {
+    const feet = status.flags.filter((f) => FEET[f]).map((f) => FEET[f]);
+    const out = [];
+    if (feet.length === 2) out.push("Both feet lost: you move very slowly");
+    else if (feet.length) out.push(`${feet[0] === "left" ? "Left" : "Right"} foot lost: you move slower`);
+    const hands = status.lostHands.filter((h) => h === "left" || h === "right");
+    if (hands.length === 2) out.push("Both hands lost");
+    else if (hands.length) out.push(`${hands[0] === "left" ? "Left" : "Right"} hand lost: you can't hold anything in it`);
+    return out;
+  }
+  function badge(id, text, color) {
+    let box = document.getElementById("holliaStatus");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "holliaStatus";
+      box.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:9999;display:flex;flex-direction:column;align-items:flex-start;gap:4px;pointer-events:none";
+      document.body.appendChild(box);
+    }
+    let b = document.getElementById(id);
+    if (!text) { b?.remove(); return; }
+    if (!b) { b = document.createElement("div"); b.id = id; box.appendChild(b); }
+    b.textContent = text;
+    b.style.cssText = "padding:4px 10px;border-radius:12px;font:600 12px system-ui,sans-serif;background:rgba(20,16,32,.85);"
+      + `color:${color};border:1px solid ${color}`;
+  }
+  function showStatus() {
+    badge("holliaHidden", status.hidden ? "Hidden: the players can't see you" : "", "#c9a2f2");
+    const hurt = injuries();
+    badge("holliaHurt", hurt.length ? "🩹 " + hurt.join(" · ") : "", "#ff9f9f");
+  }
+
   function connect({ onWelcome, onMessage, onError, onStatus }) {
     const s = current();
     if (!s || !wsUrl()) { location.href = ROOT; return { send() {} }; }
@@ -117,7 +157,11 @@ window.Hollia = (() => {
           if (m.activity?.id) q.set("activity", m.activity.id);
           stop(() => (location.href = ROOT + "?" + q));
         }
-        else if (m.t === "welcome") { delay = 1000; remember(m); onStatus?.("online"); onWelcome?.(m); }
+        else if (m.t === "welcome") {
+          delay = 1000; remember(m); meId = m.you?.id;
+          Object.assign(status, { hidden: !!m.you?.hidden, flags: m.flags || [], lostHands: m.inv?.lost || [] });
+          showStatus(); onStatus?.("online"); onWelcome?.(m);
+        }
         else if (m.t === "closed" || m.t === "switch") {
           // The DM closed this activity or is moving everyone. The login page
           // retries the saved key: next activity, a choice, or "waiting for the DM".
@@ -130,7 +174,12 @@ window.Hollia = (() => {
             forget();
             location.href = ROOT + "?msg=" + encodeURIComponent(m.message);
           } else onError?.(m);
-        } else onMessage?.(m);
+        } else {
+          if (m.t === "players") { const me = m.players?.find((p) => p.id === meId); if (me) { status.hidden = !!me.hidden; showStatus(); } }
+          if (m.t === "flags") { status.flags = m.flags || []; showStatus(); }
+          if (m.t === "inv") { status.lostHands = m.inv?.lost || []; showStatus(); }
+          onMessage?.(m);
+        }
       };
       ws.onclose = () => {
         if (stopped) return onStopped?.();
@@ -165,5 +214,8 @@ window.Hollia = (() => {
     live ? live.stop(home) : home();
   }
 
-  return { login, connect, session: current, logout, versionProblem, server, setServer, wsUrl, toWsUrl, root: ROOT };
+  // This player's current flags (welcome, then every "flags" message), e.g. for the inventory's lost feet.
+  const flags = () => status.flags.slice();
+
+  return { login, connect, session: current, logout, versionProblem, server, setServer, wsUrl, toWsUrl, root: ROOT, flags };
 })();

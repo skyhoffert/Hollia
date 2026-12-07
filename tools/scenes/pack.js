@@ -153,6 +153,10 @@ window.HolliaPack = (() => {
       ? `<div class="hands both"><div class="hand" data-hand="both" style="width:${2 * T + 22}px;height:${2 * T + 8}px">${itemHtml(H.both, 2 * T + 14, 2 * T, false)}</div></div>
          <div class="cap">both hands</div>`
       : `<div class="hands">${hand("left")}${hand("right")}</div><div class="cap">hands</div>`;
+    // Lost feet (character flags limb.lostLeftFoot / limb.lostRightFoot): shown under the hands.
+    const myFlags = window.Hollia?.flags?.() || inv.flags || [];
+    const feetLost = ["Left", "Right"].filter((f) => myFlags.includes(`limb.lost${f}Foot`));
+    const feet = feetLost.length ? `<div class="cap feet-lost">${feetLost.length === 2 ? "both feet lost" : feetLost[0].toLowerCase() + " foot lost"}</div>` : "";
 
     const cells = Array.from({ length: GRID * GRID }, (_, i) => `<div class="cell" style="left:${(i % GRID) * T}px;top:${Math.floor(i / GRID) * T}px;width:${T}px;height:${T}px"></div>`).join("");
     const bagItems = inv.bag.map((e) => { const [w, h] = dims(e); return itemHtml(e, w * T, h * T, !!e.turned, `position:absolute;left:${e.at[0] * T}px;top:${e.at[1] * T}px`); }).join("");
@@ -167,11 +171,11 @@ window.HolliaPack = (() => {
           : `<button type="button" class="x" data-close="pack" aria-label="Close inventory">×</button>`}</div>
       ${shop && shopLine ? `<p class="shop-line">${esc(shopLine)}</p>` : ""}
       <div class="pack-main">
-        <div class="col">${hands}</div>
+        <div class="col">${hands}${feet}</div>
         <div class="col"><div class="bag" style="width:${GRID * T}px;height:${GRID * T}px">${cells}${bagItems}<div class="preview" hidden></div></div><div class="cap">pack</div></div>
         <div class="col detail">${detailHtml()}</div>
       </div>
-      ${inv.overflow.length ? `<div class="area overflow"><h3>Doesn't fit</h3><p class="note">Make room, then drag these into your pack or hands, or store them in the crew quarters.</p><div class="pile">${pileHtml(inv.overflow, t)}</div></div>` : ""}
+      ${inv.overflow.length ? `<div class="area overflow"><h3>Doesn't fit</h3><p class="note">Make room, then drag these into your pack or hands, or store them in the crew quarters.</p><div class="pile">${pileHtml({ items: inv.overflow }, t)}</div></div>` : ""}
       ${shop ? shopHtml(shop, t) : ""}
       ${stash ? `<div class="area drop" data-drop="stash:${esc(stashOpen)}"><h3>${esc(stash.name)}</h3>
            ${coinRow(stash.coins, "stash:" + stashOpen)}

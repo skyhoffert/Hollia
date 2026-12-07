@@ -398,7 +398,7 @@
     g.fillStyle = "#2a2238"; g.beginPath(); g.roundRect(x, y, w, 28, 8); g.fill();
     g.fillStyle = "#d27a5c"; g.beginPath(); g.roundRect(x, y, Math.max(8, w * frac), 28, 8); g.fill();
     g.font = "600 18px system-ui, sans-serif"; g.fillStyle = "#cfe8fa"; g.fillText(`${Math.ceil(left)} s`, VY.W / 2, y + 60);
-    const names = f.by.map((id) => players.find((q) => q.id === id)?.name || "?");
+    const names = f.by.map((id) => players.find((q) => q.id === id)?.name || "someone");
     g.font = "14px system-ui, sans-serif"; g.fillStyle = "#9a8f7a";
     g.fillText(`${names.join(", ")} on it. Stop and it starts over.`, VY.W / 2, y + 92);
   }
